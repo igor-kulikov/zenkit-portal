@@ -6,84 +6,79 @@
 
 Список работ для исполнителя (разработчика или агента), который прочитал документы выше. Правила и тексты из них здесь не повторяются: задача называет документ и раздел.
 
-**Tests**: входят в список, потому что их требует plan.md, раздел «Что обязательно покрыть тестами». Тест и проверяемый им код — одна задача: сначала пишется тест, затем код, пока тест не пройдёт. Так проект собирается после каждой задачи.
+**Tests**: входят в список, потому что их требует plan.md, раздел «Что обязательно покрыть тестами». Тест и проверяемый им код — одна задача: сначала пишется тест, затем код, пока тест не пройдёт.
 
 ## Format: `[ID] [P?] [Story] Description`
 
-- **[P]**: задача не зависит от незаконченных задач своей фазы и не меняет общих с ними файлов, поэтому её можно делать в любой момент фазы. Остальные выполняются по порядку номеров.
-- **[US1], [US2]**: номер пользовательской истории из spec.md.
-- **Вручную**: действие выполняет владелец портала. Все остальные задачи выполняет исполнитель, в том числе запуск портала с настоящим ключом.
+- **[P]**: задача не зависит от незаконченных задач своей фазы и не меняет общих с ними файлов, поэтому её можно делать в любой момент фазы. Один исполнитель делает остальные задачи по порядку номеров; если исполнителей несколько, порядок задаёт раздел «Dependencies & Execution Order».
+- **[US1], [US2], [US3]**: номер пользовательской истории из spec.md.
+- **Вручную**: действие выполняет владелец портала. Все остальные задачи выполняет исполнитель.
 
-Задача закончена, когда `.\mvnw.cmd test` завершается с `BUILD SUCCESS` и изменения закоммичены в ветку `001-closed-tasks-report`.
-
-## Path Conventions
-
-Сокращения путей от корня репозитория: `MAIN` = `src/main/java/zenkitportal`, `TEST` = `src/test/java/zenkitportal`, `RES` = `src/main/resources`.
-
-Команды Maven выполняются с Java 25; как её выбрать, описано в quickstart.md, раздел «Запуск».
+Задача с кодом, начиная с T003, закончена, когда `npm run typecheck`, `npm test` и `npm run test:build` завершаются без ошибок и изменения закоммичены в ветку `001-closed-tasks-report`. Скрипты описаны в T001.
 
 ---
 
 ## Phase 1: Setup (Shared Infrastructure)
 
-**Purpose**: пустое приложение, которое собирается и запускается.
+**Purpose**: пустая страница, которая собирается, проверяется и открывается.
 
-- [ ] T001 Скачать архив `https://start.spring.io/starter.zip?type=maven-project&bootVersion=4.2.1&javaVersion=25&groupId=zenkitportal&artifactId=zenkit-portal&packageName=zenkitportal&dependencies=web,thymeleaf` во временный каталог и взять из него `pom.xml`, `mvnw`, `mvnw.cmd` и `.mvn/`. Проверить в `pom.xml`: родитель `spring-boot-starter-parent` 4.2.1, `java.version` 25, стартеры `webmvc` и `thymeleaf`, их тестовые стартеры и `spring-boot-maven-plugin`
-- [ ] T002 [P] Добавить строку `target/` в `.gitignore`, не меняя существующие
-- [ ] T003 Создать `MAIN/ZenkitPortalApplication.java` и `RES/application.yml`: `server.address` 127.0.0.1, `server.port` 8765, `portal.api-key-file` = `${PORTAL_API_KEY_FILE:../.zenkit-portal/api-key.txt}`, `portal.zenkit-base-url` = `https://base.zenkit.com/api/v1`, `portal.max-parallel-requests` 6, `portal.request-timeout` 30s, `portal.cache-ttl` 5m
-- [ ] T004 Создать `MAIN/PortalProperties.java` (record с `@ConfigurationProperties("portal")` для пяти свойств `portal.*` из T003), `MAIN/PortalConfiguration.java` (bean `Clock.systemDefaultZone()`) и `TEST/ZenkitPortalApplicationTest.java`: контекст поднимается на случайном порту без файла с ключом, `server.address` равен 127.0.0.1
+- [ ] T001 Создать `package.json` (`private: true`, `type: module`) и `package-lock.json`: в `devDependencies` версии из research.md, раздел «TypeScript и Vite, без библиотек во время работы», и `@types/node` 24; диапазоны версий с `^`, точные версии фиксирует `package-lock.json`; `dependencies` пустой. Скрипты: `dev`, `build`, `preview`, `typecheck` (`tsc --noEmit`), `test` (`vitest run`), `test:build` (`vite build`, затем `vitest run --config vitest.build.config.ts`), `check:live` (`vitest run --config vitest.live.config.ts`), `dev:fake` (`vite --config vite.fake.config.ts`)
+- [ ] T002 [P] Добавить строки `node_modules/` и `dist/` в `.gitignore`, не меняя существующие
+- [ ] T003 Создать `tsconfig.json` (`strict`, `noUncheckedIndexedAccess`), `vite.config.ts` (`base: "./"`; для тестов — каталог `tests/` без `tests/live/` и `tests/build/`, окружение jsdom, часовой пояс `Europe/Berlin` через `process.env.TZ`), `vitest.build.config.ts` (только `tests/build/`, окружение node), `index.html` (`lang="ru"`, `viewport`), `src/main.ts`, `src/style.css`, `tests/smoke.test.ts` (в тестах действует зона `Europe/Berlin`) и `tests/build/dist.test.ts` (пути к файлам в `dist/index.html` относительные)
 
-**Checkpoint**: `.\mvnw.cmd spring-boot:run` запускает приложение на порту 8765.
+**Checkpoint**: `npm run preview` после `npm run build` открывает страницу на `http://localhost:4173/`.
 
 ---
 
 ## Phase 2: Foundational (Blocking Prerequisites)
 
-**Purpose**: модель данных, доступ к Zenkit только на чтение и защита портала. Без этого нельзя начинать ни одну историю.
+**Purpose**: модель данных, доступ к Zenkit только на чтение и хранение ключа. Без этого нельзя начинать ни одну историю.
 
-- [ ] T005 [P] Создать модель текущего состояния в `MAIN/report/`: records `TaskList(long id, String shortId, String name, long folderId)`, `Task(String shortId, long listId, String title, boolean closed, List<Checklist> checklists)`, `Checklist(String uuid, List<Subtask> subtasks)`, `Subtask(String text, boolean closed)`. Пакет `report` не импортирует Spring, HTTP и JSON
-- [ ] T006 [P] Создать `MAIN/report/HistoryEvent.java`: sealed interface с методами `long id()`, `Instant at()`, `long listId()`, `String taskShortId()` и вложенными records семи видов из data-model.md, раздел «HistoryEvent», с указанными там полями
-- [ ] T007 [P] Создать `MAIN/zenkit/ZenkitException.java` с полем `Reason`. Значения: `KEY_FILE_MISSING` — файла с ключом нет или он пуст; `KEY_REJECTED` — 401 или 403 на перечень папок; `REQUEST_FAILED` — другой ответ 4xx, в том числе 401 и 403 на остальные запросы; `UNAVAILABLE` — 429 или 5xx после повторов, нет соединения, истекло время ожидания; `UNEXPECTED_RESPONSE` — нет обязательного поля или тело не JSON. Текст исключения не содержит ключ и заголовки запроса
-- [ ] T008 Создать `TEST/zenkit/ApiKeyReaderTest.java` и `MAIN/zenkit/ApiKeyReader.java` с методом `String read()`: файл `portal.api-key-file` читается при каждом вызове; пробелы, переводы строк и BOM по краям отбрасываются; `KEY_FILE_MISSING` содержит абсолютный путь к файлу
-- [ ] T009 [P] Создать `TEST/zenkit/StubZenkitServer.java` на `com.sun.net.httpserver.HttpServer`: слушает свободный порт 127.0.0.1; для метода и пути с параметрами принимает последовательность ответов (код, заголовки, тело, задержка) и отдаёт их по очереди, последний — повторно; запоминает полученные запросы вместе с заголовками и телом
-- [ ] T010 Создать `TEST/zenkit/ZenkitHttpTest.java` и `MAIN/zenkit/ZenkitHttp.java` на `java.net.http.HttpClient` с методами `JsonNode get(String path)` и `JsonNode post(String path, Object body)`. Поведение — contracts/zenkit-api.md, разделы «Общие правила», «Разрешённые запросы» и «Ошибки». Проверить: ключ уходит в заголовке `Zenkit-API-Key`; запрос не из белого списка отклоняется, и сервер его не получает; повторы и паузы для 429 и 5xx; 4xx не повторяется; одновременно идёт не больше 6 запросов; ключа нет ни в исключении, ни в журнале. Паузу выполняет передаваемый в конструктор объект, в тесте он только записывает длительность
-- [ ] T011 [P] Создать `TEST/web/LocalHostFilterTest.java` и `MAIN/web/LocalHostFilter.java`: запрос с `Host`, отличным от `127.0.0.1:<порт>` и `localhost:<порт>`, получает 403 на любой адрес, включая статические файлы. Порт берётся из `request.getLocalPort()`, тест идёт через настоящий сервер на случайном порту
-- [ ] T012 Провести ревью фаз 1–2: вызвать скилл `/speckit-my-review-gate`; он сам находит непроверенные коммиты ветки. Задача закончена, когда по каждому замечанию принято решение и верные исправлены
+- [ ] T004 [P] Создать `src/report/model.ts`: типы `TaskList`, `Task`, `Checklist`, `Subtask` с полями из data-model.md, раздел «Данные из Zenkit»; `HistoryEvent` — объединение семи видов из раздела «HistoryEvent» с полем `kind`; типы `DayReport`, `ListSection`, `TaskEntry`, `SubtaskEntry`, `UndatedItem` из раздела «Результат». Идентификаторы `id`, `listId`, `folderId` — `number`, моменты времени — `number` (миллисекунды UTC), `closedAt` — `number | null`. Все поля `readonly`
+- [ ] T005 [P] Создать `src/zenkit/errors.ts` с классом `ZenkitError` и полем `reason`. Значения: `key-rejected` — 401 или 403 на `GET /users/me`; `rejected` — другой ответ 4xx, в том числе 401 и 403 на остальные запросы; `unavailable` — 429 или 5xx после повторов, сбой `fetch`, истекло время ожидания; `offline` — сбой `fetch` при `navigator.onLine` = `false`; `unexpected` — нет обязательного поля или тело не JSON. Текст ошибки не содержит ключ и заголовки запроса
+- [ ] T006 Создать `tests/zenkit/http.test.ts` и `src/zenkit/http.ts` с функцией `createHttp({ apiKey, fetch, sleep })`, которая возвращает `get(path)` и `post(path, body)` (разобранный JSON как `Promise<unknown>`) и `checkKey()` (`Promise<void>`); все три при сбое бросают `ZenkitError`. Поведение — contracts/zenkit-api.md, разделы «Общие правила», «Разрешённые запросы» и «Ошибки». Проверить: заголовок `Zenkit-API-Key`, `credentials` и `cache`; запрос не из белого списка отклоняется без вызова `fetch`; повторы через 1 и 3 секунды для 429 и 5xx; 4xx не повторяется; одновременно идёт не больше 6 запросов; `checkKey()` не читает тело ответа; ключа нет ни в ошибке, ни в консоли
+- [ ] T007 [P] Создать `tests/storage/keyStore.test.ts` и `src/storage/keyStore.ts` с функциями `loadKey()`, `saveKey(key)` и `deleteKey()`: `localStorage`, имя записи `zenkit-portal.api-key`, пробелы и переводы строк по краям отбрасываются
+- [ ] T008 Создать `tests/build/csp.test.ts` (проверяет `dist/index.html`) и `build/cspPlugin.ts` — плагин Vite, который при сборке добавляет в `index.html` тег `<meta http-equiv="Content-Security-Policy">` со значением `default-src 'self'; connect-src 'self' https://base.zenkit.com; object-src 'none'; base-uri 'none'; form-action 'none'`; подключить в `vite.config.ts`. В режиме `dev` тег не добавляется, потому что мешает обновлению страницы на лету
+- [ ] T009 Провести ревью фаз 1–2: вызвать скилл Claude Code `/speckit-my-review-gate` (установлен у владельца в `~/.claude-home/skills/`); он сам находит непроверенные коммиты ветки. Исполнитель проверяет каждое замечание по коду и документам и исправляет верные. Задача закончена, когда решение принято по каждому
 
-**Checkpoint**: клиент отправляет только разрешённые запросы, портал отвечает только этому компьютеру.
+**Checkpoint**: клиент отправляет только разрешённые запросы, страница соединяется только с Zenkit и своим адресом.
 
 ---
 
 ## Phase 3: User Story 1 - Что я закрыл за выбранный день (Priority: P1) 🎯 MVP
 
-**Goal**: пользователь выбирает дату и видит все закрытые в этот день задачи и подзадачи по спискам, а также элементы без даты закрытия.
+**Goal**: пользователь вводит ключ, выбирает дату и видит все закрытые в этот день задачи и подзадачи по спискам, а также элементы без даты закрытия.
 
-**Independent Test**: открыть отчёт за день, закрытия которого известны, и сверить состав и время. Количество закрытых элементов добавляет история 2.
+**Independent Test**: открыть отчёт за день, закрытия которого известны, и сверить состав и время. Кнопки соседних дней и количество закрытого добавляет история 2.
 
 ### Правила отчёта
 
-- [ ] T013 [P] [US1] Создать в `MAIN/report/` records результата: `DayReport(LocalDate date, List<ListSection> lists, int closedTaskCount, int closedSubtaskCount, Instant loadedAt, List<String> failedLists)` с вложенными `ListSection(String name, List<TaskEntry> tasks)`, `TaskEntry(String title, boolean closed, Instant closedAt, List<SubtaskEntry> subtasks)` (`closedAt` равен `null`, если задача служит только заголовком) и `SubtaskEntry(String text, Instant closedAt)`; отдельно `UndatedItem(String listName, String taskShortId, String taskTitle, String subtaskText)` (`subtaskText` равен `null`, если речь о самой задаче)
-- [ ] T014 [US1] Создать `TEST/report/ClosingTableTest.java` и `MAIN/report/ClosingTable.java` с методами `static ClosingTable replay(Collection<HistoryEvent>)` и `ClosingTable reconcile(Collection<Task>)`: шаги 3 и 5 из data-model.md, раздел «Как строится отчёт за день». Проверить: повторное открытие; повторное закрытие; переименование; перенос и два переноса подряд; удалённые задача и подзадача; две подзадачи с одинаковым текстом; одинаковое время событий; событие открытия без закрытия в загруженном периоде
-- [ ] T015 [US1] Создать `TEST/report/DayReportBuilderTest.java` и `MAIN/report/DayReportBuilder.java` с методом `DayReport build(LocalDate, ZoneId, Collection<TaskList>, Collection<Task>, Collection<HistoryEvent>, Instant loadedAt, List<String> failedLists)`: шаги 1, 6 и 7 того же раздела, порядок и количество из раздела «DayReport». Проверить: сценарии приёмки истории 1 из spec.md; закрытие ровно в 00:00 относится к начавшемуся дню; день 2026-03-29 в зоне `Europe/Berlin` длится 23 часа; из двух подзадач с одинаковым текстом, закрытых в разные дни, в каждый день попадает одна; задачи-заголовки не входят в количество
-- [ ] T016 [US1] Создать `TEST/report/UndatedFinderTest.java` и `MAIN/report/UndatedFinder.java` с методом `List<UndatedItem> find(Collection<TaskList>, Collection<Task>, Collection<HistoryEvent>)` по data-model.md, раздел «Как находятся элементы без даты». Проверить: задача и подзадача, созданные закрытыми; закрытая подзадача копии; из двух закрытых подзадач с одинаковым текстом время известно у одной — в результате одна
+- [ ] T010 [US1] Создать `tests/report/closingTable.test.ts` и `src/report/closingTable.ts` с функциями `replay(events)` и `reconcile(table, tasks)`: шаги 3 и 5 из data-model.md, раздел «Как строится отчёт за день». Проверить: повторное открытие; повторное закрытие; переименование; перенос и два переноса подряд; удалённые задача и подзадача; две подзадачи с одинаковым текстом; одинаковое время событий; событие открытия без закрытия в загруженном периоде
+- [ ] T011 [P] [US1] Создать `tests/report/dayBounds.test.ts` и `src/report/dayBounds.ts` с функцией `dayBounds(date: string): { start: number; end: number }` (шаг 1 того же раздела) и `parseDate(text): string | null`, которая возвращает ту же строку `ГГГГ-ММ-ДД` или `null`, если формат неверный или даты не существует. Проверить: 2026-03-29 длится 23 часа, 2026-10-25 — 25 часов; `2026-02-30` и `24.12.2026` не принимаются
+- [ ] T012 [US1] Создать `tests/report/dayReport.test.ts` и `src/report/dayReport.ts` с функцией `buildDayReport({ date, bounds, lists, tasks, events, loadedAt, failedLists }): DayReport`: шаги 6 и 7 того же раздела, порядок и количество из раздела «DayReport». Проверить: сценарии приёмки истории 1 из spec.md; закрытие ровно в 00:00 относится к начавшемуся дню; из двух подзадач с одинаковым текстом, закрытых в разные дни, в каждый день попадает одна; задачи-заголовки не входят в количество
+- [ ] T013 [US1] Создать `tests/report/undated.test.ts` и `src/report/undated.ts` с функцией `findUndated({ lists, tasks, events }): UndatedItem[]` по data-model.md, раздел «Как находятся элементы без даты». Проверить: задача и подзадача, созданные закрытыми; закрытая подзадача копии; из двух закрытых подзадач с одинаковым текстом время известно у одной — в результате одна
 
 ### Данные из Zenkit
 
-- [ ] T017 [P] [US1] Создать вымышленные ответы Zenkit в `src/test/resources/zenkit/` (`folders.json`, `elements.json`, `entries.json`, `activities-page1.json`, `activities-page2.json`) по contracts/zenkit-api.md, раздел «Форма ответов»: все семь видов событий, неизвестный тип, событие без `listEntryShortId`, событие с `changedData: null`, событие типа 2 с `categories: []`, одно и то же событие на обеих страницах. Данные настоящей учётной записи не использовать
-- [ ] T018 [US1] Создать `TEST/zenkit/EventParserTest.java` и `MAIN/zenkit/EventParser.java` с методом `Optional<HistoryEvent> parse(JsonNode)`: таблица типов и правила пропуска из contracts/zenkit-api.md, раздел «События»
-- [ ] T019 [US1] Создать `TEST/zenkit/ZenkitApiTest.java` и `MAIN/zenkit/ZenkitApi.java` с методами `List<Folder> folders()` (вложенный record `Folder(long id, String name, List<TaskList> lists)`), `List<Task> tasks(long listId)` (сам запрашивает поля списка и определяет закрытый этап) и `List<HistoryEvent> events(long folderId, Instant since)`. Проверить на `StubZenkitServer` и файлах T017: отбор списков; закрытость по роли `done`, а не по названию; страницы задач до пустого массива; остановка ленты по `thereAreMoreResults` и по времени; удаление повторов по `id`; `UNEXPECTED_RESPONSE` без обязательного поля
-- [ ] T020 [US1] Создать `TEST/loading/SnapshotLoaderTest.java`, `MAIN/loading/Snapshot.java` (record: списки, события, задачи, `failedLists`, `since`, `loadedAt`) и `MAIN/loading/SnapshotLoader.java` с методами `Snapshot loadSince(Instant since)` для отчёта и `Snapshot loadAll()` для элементов без даты; запросы идут параллельно на виртуальных потоках. Проверить: `loadSince` загружает задачи только затронутых списков и списков, в которые перенесли задачи; состояния из data-model.md, раздел «Состояния загрузки отчёта за день», причём сбой ленты добавляет в `failedLists` все списки папки, а сбой полей или задач — один список
-- [ ] T021 [US1] Создать `TEST/loading/SnapshotCacheTest.java` и `MAIN/loading/SnapshotCache.java` с методами `Snapshot since(Instant)`, `Snapshot all()` и `void clear()` по research.md, раздел «Без базы данных, с кэшем в памяти на 5 минут». Проверить с управляемым `Clock`: срок 5 минут считается от `loadedAt`; для более позднего дня хватает загруженных данных, для более раннего идёт новая загрузка; неполные данные и ошибки не сохраняются; одновременные одинаковые запросы вызывают одну загрузку
+- [ ] T014 [P] [US1] Создать вымышленные ответы Zenkit в `tests/fixtures/` (`folders.json`, `elements.json`, `entries.json`, `activities-page1.json`, `activities-page2.json`) по contracts/zenkit-api.md, раздел «Форма ответов»: все семь видов событий, неизвестный тип, событие без `listEntryShortId`, событие с `changedData: null`, событие типа 2 с `categories: []`, одно и то же событие на обеих страницах. Данные настоящей учётной записи не использовать
+- [ ] T015 [US1] Создать `tests/zenkit/parse.test.ts` и `src/zenkit/parse.ts` с функциями `parseFolders`, `parseStage`, `parseTasks`, `parseEvent` (возвращает `null` для пропускаемых событий) и `parseFeedPage`. Каждая принимает `unknown`, проверяет обязательные поля и бросает `ZenkitError` с причиной `unexpected`. Правила — contracts/zenkit-api.md, разделы «Папки и списки», «Этап задачи», «События» и «Форма ответов»; закрытость определяется по роли `done`, а не по названию
+- [ ] T016 [US1] Создать `tests/zenkit/api.test.ts` и `src/zenkit/api.ts` с функцией `createApi(http)`, которая возвращает `checkKey()`, `folders()`, `tasks(listId)` (сама запрашивает поля списка), `eventsSince(folderId, since)` и `allEvents(folderId)`. Проверить: размеры страниц 20, 200 и 500; страницы задач до пустого массива; остановка ленты по `thereAreMoreResults` и по времени; удаление повторов по `id`
+- [ ] T017 [US1] Создать `tests/loading/load.test.ts` и `src/loading/load.ts` с функциями `loadSince(api, since, now)` для отчёта и `loadAll(api, now)` для элементов без даты; обе возвращают `Snapshot`: `lists`, `events`, `tasks`, `failedLists` (названия списков), `since` (`null` у `loadAll`), `loadedAt`. Если не загрузилась ни одна лента, бросается ошибка первой из них по порядку папок. Проверить: при `key-rejected` загрузка заканчивается ошибкой, даже если перечень папок пришёл пустым с кодом 200; `loadSince` загружает задачи только затронутых списков и списков, в которые перенесли задачи; состояния из data-model.md, раздел «Состояния загрузки отчёта за день», причём сбой ленты добавляет в `failedLists` все списки папки, а сбой полей или задач — один список
+- [ ] T018 [US1] Создать `tests/loading/cache.test.ts` и `src/loading/cache.ts` с функцией `createCache(api, clock)`, которая возвращает `since(start)`, `all()` и `clear()`, по research.md, раздел «Без базы данных, с кэшем в памяти на 5 минут». Проверить: срок 5 минут считается от `loadedAt`; для более позднего дня хватает загруженных данных, для более раннего идёт новая загрузка; данные `all()` подходят для любого дня; неполные данные и ошибки не сохраняются; одновременные одинаковые запросы вызывают одну загрузку; загрузка, начатая до `clear()`, в кэш не попадает
+- [ ] T019 [US1] Создать `vitest.live.config.ts` и `tests/live/live.test.ts`: ключ читается из `../.zenkit-portal/api-key.txt` относительно корня репозитория, модули T010–T018 работают с настоящим Zenkit. Выводятся только числа: время загрузки, количество закрытого сегодня, количество элементов без даты, число незагруженных списков. Запустить `npm run check:live` и проверить: загрузка за сегодня короче 10 секунд; в обоих режимах нет незагруженных списков; количество элементов без даты отличается не больше чем на 5 % от 84 задач и 531 подзадачи, посчитанных 2026-12-25 (research.md, раздел «У части закрытых элементов даты нет»). Если разница больше, выяснить, изменились ли данные в Zenkit или ошибается код; ошибку исправить с тестом. Числа записать в `specs/001-closed-tasks-report/research.md`, новый раздел «Проверка готового портала»
 
-### Страницы
+### Экраны
 
-- [ ] T022 [P] [US1] Создать `TEST/web/RussianPluralsTest.java` и `MAIN/web/RussianPlurals.java` с методами `String tasks(int)` и `String subtasks(int)`: «1 задача», «2 задачи», «5 задач», «11 задач», «21 задача», «0 подзадач»
-- [ ] T023 [US1] Создать `TEST/web/ReportControllerTest.java`, `MAIN/web/ReportController.java` (`GET /`, `POST /refresh`), `MAIN/web/PortalErrorHandler.java`, `RES/templates/report.html`, `RES/templates/error.html` и `RES/static/portal.css` по contracts/web-ui.md: из раздела «Страница отчёта» — поле даты с кнопкой «Показать», дата отчёта и пункты 3–5; разделы «Адреса» и «Состояния страницы отчёта» — полностью. Сегодняшняя дата и часовой пояс берутся из `Clock`. Проверить каждое состояние с кодом и текстом, обе ошибки даты, сброс кэша и ответ 303, вывод `<script>` в названии задачи как текста. MockMvc запускается без фильтров: `LocalHostFilter` проверен в T011
-- [ ] T024 [US1] Создать `TEST/web/UndatedControllerTest.java`, `MAIN/web/UndatedController.java` (`GET /undated`, `GET /undated/count`), `RES/templates/undated.html` и `RES/static/undated-count.js` по contracts/web-ui.md, раздел «Страница элементов без даты»; добавить в `RES/templates/report.html` пункт 6 раздела «Страница отчёта». Поле `text` в JSON формирует сервер через `RussianPlurals`. Проверить ответ 502 при неполных данных
-- [ ] T025 [US1] Запустить портал с настоящим ключом и проверить: первый после запуска отчёт за сегодня открывается не дольше 10 секунд (SC-002); количество элементов без даты отличается от 84 задач и 531 подзадачи не больше чем на 5 %; поиск ключа в выводе консоли, который печатает только число совпадений, даёт 0. Если проверка не прошла, найти причину и исправить с тестом. Результаты без названий задач и списков записать в `specs/001-closed-tasks-report/research.md`, новый раздел «Проверка готового портала»
-- [ ] T026 [US1] Провести ревью фазы 3 так же, как в T012: `/speckit-my-review-gate`
+- [ ] T020 [P] [US1] Создать `tests/ui/plurals.test.ts` и `src/ui/plurals.ts` с функциями `tasksText(n)` и `subtasksText(n)`: «1 задача», «2 задачи», «5 задач», «11 задач», «21 задача», «0 подзадач»
+- [ ] T021 [US1] Создать `tests/ui/route.test.ts` и `src/ui/route.ts` с функциями `parseRoute(search, today)` и `routeUrl(route)`: четыре адреса, неизвестный `view` и две ошибки даты из contracts/web-ui.md; дату разбирает `parseDate` из T011
+- [ ] T022 [US1] Создать `tests/ui/keyView.test.ts` и `src/ui/keyView.ts` по contracts/web-ui.md, раздел «Экран ключа»: все действия из таблицы. Проверить, что сохранённого ключа нет в HTML страницы
+- [ ] T023 [US1] Создать `tests/ui/reportView.test.ts` и `src/ui/reportView.ts` по contracts/web-ui.md, раздел «Экран отчёта»: поле даты и кнопка «Сегодня» из пункта 1, дата с днём недели из пункта 2, пункты 3–6, таблица состояний и состояние загрузки из раздела «Общие правила»; тексты раздела «Ошибки» — в `src/ui/errorText.ts`. Проверить каждое состояние и вывод `<img onerror>` в названии задачи как текста
+- [ ] T024 [US1] Создать `tests/ui/undatedView.test.ts` и `src/ui/undatedView.ts` по contracts/web-ui.md, раздел «Экран элементов без даты»
+- [ ] T025 [US1] Создать `tests/ui/app.test.ts` и `src/ui/app.ts` с функцией `startApp({ root, fetch, clock })`, подключить в `src/main.ts`: переходы между экранами через `history.pushState`, «Назад» и «Вперёд», экран ключа без сохранённого ключа, возврат на запрошенный экран, «Обновить» и «Повторить», смена суток при возврате на экран (`visibilitychange`). Проверить, что результат прежней загрузки не заменяет экран выбранного позже дня
+- [ ] T026 [US1] Оформить экраны в `src/style.css` по contracts/web-ui.md, раздел «Общие правила». Создать `vite.fake.config.ts`, `tests/fake/index.html` и `tests/fake/main.ts`, где `startApp` получает `fetch` с ответами из `tests/fixtures/`; в `dist/` эта страница не входит. Через `npm run dev:fake` просмотреть все экраны в Chrome с шириной 360 и 1280 точек в светлой и тёмной теме и исправить найденное. Затем в собранном портале (`npm run preview`) сохранить ключ `wrong`: виден текст «Zenkit не принял ключ», в консоли нет ошибок CSP
+- [ ] T027 [US1] Провести ревью фазы 3 так же, как в T009: `/speckit-my-review-gate`
 
-**Checkpoint**: MVP готов, отчётом за любой день можно пользоваться.
+**Checkpoint**: MVP готов, на компьютере отчётом за любой день можно пользоваться.
 
 ---
 
@@ -93,22 +88,39 @@
 
 **Independent Test**: открыть отчёт за сегодня, перейти на два дня назад и вернуться; на каждом шаге сверить дату, состав и оба количества.
 
-- [ ] T027 [US2] Добавить ссылки «Предыдущий день», «Следующий день» и «Сегодня» в `MAIN/web/ReportController.java` и `RES/templates/report.html` по contracts/web-ui.md, раздел «Страница отчёта», пункт 1; сначала дополнить `TEST/web/ReportControllerTest.java`: верные даты на границе месяца и года, для сегодняшней даты «Следующий день» без ссылки
-- [ ] T028 [US2] Добавить итог в `MAIN/web/ReportController.java` и `RES/templates/report.html` по пункту 2 того же раздела, с `RussianPlurals`; сначала дополнить `TEST/web/ReportControllerTest.java`: «24 декабря 2026, четверг», «Закрыто: 3 задачи и 5 подзадач», «3 задачи и 0 подзадач»
-- [ ] T029 [US2] Провести ревью фазы 4 так же, как в T012: `/speckit-my-review-gate`
+- [ ] T028 [US2] Добавить кнопки «Предыдущий день» и «Следующий день» в `src/ui/reportView.ts` по contracts/web-ui.md, раздел «Экран отчёта», пункт 1; сначала дополнить `tests/ui/reportView.test.ts`: верные даты на границе месяца, года и перехода на летнее время, отключённая кнопка для сегодняшней даты
+- [ ] T029 [US2] Добавить строку «Закрыто» в `src/ui/reportView.ts` по пункту 2 того же раздела; сначала дополнить `tests/ui/reportView.test.ts`: «Закрыто: 3 задачи и 5 подзадач», «Закрыто: 3 задачи и 0 подзадач», строки нет при загрузке, ошибке и пустом дне
+- [ ] T030 [US2] Провести ревью фазы 4 так же, как в T009: `/speckit-my-review-gate`
 
-**Checkpoint**: обе истории работают.
+**Checkpoint**: истории 1 и 2 работают на компьютере.
 
 ---
 
-## Phase 5: Polish & Cross-Cutting Concerns
+## Phase 5: User Story 3 - Портал на телефоне (Priority: P3)
+
+**Goal**: портал устанавливается на Android с иконкой и работает при выключенном компьютере.
+
+**Independent Test**: выключить компьютер, открыть портал с иконки на телефоне и сверить отчёт за сегодня с Zenkit To Do.
+
+- [ ] T031 [P] [US3] Создать иконки `public/icon-192.png`, `public/icon-512.png`, `public/icon-maskable-512.png` и исходник `public/icon.svg`: белая галочка на синем фоне, без логотипа Zenkit. PNG получить из SVG через `npx @vite-pwa/assets-generator`, не добавляя пакет в `package.json`
+- [ ] T032 [US3] Подключить `vite-plugin-pwa` в `vite.config.ts` по contracts/web-ui.md, раздел «Установка и работа без интернета»; `src/main.ts` регистрирует service worker через модуль плагина `virtual:pwa-register`, потому что встроенный в HTML скрипт запретит CSP. Создать `tests/build/pwa.test.ts`: в `dist/` есть манифест с нужными полями, а правил кэширования для `base.zenkit.com` в service worker нет
+- [ ] T033 [US3] Проверить собранный портал в Chrome на компьютере: манифест без ошибок, установка доступна, без сети страница открывается и показывает «Нет соединения с интернетом». Чтобы не вводить настоящий ключ, записать в `localStorage` через DevTools строку `test` под именем `zenkit-portal.api-key`. Расхождение исправить вместе с тестом
+- [ ] T034 [US3] Вручную: подтвердить GitHub Pages и публичный репозиторий или выбрать другой хостинг (research.md, раздел «Публикация на GitHub Pages») и сообщить решение исполнителю. Для GitHub Pages — создать репозиторий на GitHub, включить в его настройках Pages с источником «GitHub Actions» и разрешить исполнителю отправить туда код. До этого решения исполнитель ничего не публикует
+- [ ] T035 [US3] Если выбран GitHub Pages, создать `.github/workflows/pages.yml`: проверка типов, `npm test`, `npm run test:build` и публикация `dist/`. Запуск только вручную (`workflow_dispatch`); права — `contents: read`, `pages: write`, `id-token: write`. Для другого хостинга вместо этого файла описать публикацию `dist/` в `README.md`
+- [ ] T036 [US3] Провести ревью фазы 5 так же, как в T009: `/speckit-my-review-gate`. Дополнительно проверить, что ключа нет в истории git и в `dist/` (поиск печатает только число совпадений), а в `tests/fixtures/` и документах нет названий списков и задач из учётной записи: сравнить с ответами Zenkit скриптом, который тоже печатает только число
+- [ ] T037 [US3] С разрешения владельца слить ветку в `master` (GitHub запускает `workflow_dispatch` только для файлов основной ветки), отправить код и опубликовать портал. Создать `README.md` с адресом портала. Проверить, что без ключа по этому адресу виден только экран ключа
+
+**Checkpoint**: портал открывается по адресу с HTTPS, его можно установить на телефон.
+
+---
+
+## Phase 6: Polish & Cross-Cutting Concerns
 
 **Purpose**: проверить портал целиком.
 
-- [ ] T030 [P] Создать `README.md`: что делает портал, ссылка на `specs/001-closed-tasks-report/quickstart.md` для запуска, где лежит ключ
-- [ ] T031 Выполнить проверки 8 и 9 из `specs/001-closed-tasks-report/quickstart.md`, раздел «Проверка отчёта», на запущенном портале; расхождение исправить вместе с тестом
-- [ ] T032 Вручную: выполнить проверки 1–7, 10 и 11 из `specs/001-closed-tasks-report/quickstart.md`: они меняют данные в Zenkit, отключают интернет или требуют телефона. О расхождениях сообщить исполнителю
-- [ ] T033 Вручную: в течение дня записывать всё закрытое и вечером сравнить запись с отчётом (SC-001). Дату и результат добавить строкой в `specs/001-closed-tasks-report/checklists/requirements.md`, раздел «Notes»; о расхождениях сообщить исполнителю
+- [ ] T038 [P] Дополнить `README.md`: что делает портал, ссылка на `specs/001-closed-tasks-report/quickstart.md`, где хранится ключ и как его удалить
+- [ ] T039 Вручную: выполнить проверки 1–13 из `specs/001-closed-tasks-report/quickstart.md`, раздел «Проверка отчёта». О расхождениях сообщить исполнителю
+- [ ] T040 Вручную: в течение дня записывать всё закрытое и вечером сравнить запись с отчётом (SC-001). Дату и результат добавить строкой в `specs/001-closed-tasks-report/checklists/requirements.md`, раздел «Notes»; о расхождениях сообщить исполнителю
 
 ---
 
@@ -116,30 +128,30 @@
 
 ### Phase Dependencies
 
-- Фазы выполняются по порядку: каждая следующая использует код предыдущей. Фаза 4 дополняет страницу отчёта, которую создаёт фаза 3.
-- Реализация закончена после T031. Портал принят после T032 и T033.
+- Фазы выполняются по порядку. Фаза 4 дополняет экран отчёта из фазы 3, фаза 5 делает устанавливаемым всё, что готово к этому моменту.
+- Реализация закончена после T038. Портал принят после T039 и T040.
 
 ### Зависимости внутри фаз
 
-- **Фаза 1**: T001 → T003 → T004.
-- **Фаза 2**: T007 → T008; T007, T008 и T009 → T010; все → T012.
-- **Фаза 3, правила отчёта**: T013 и T014 → T015; T013 и T014 → T016.
-- **Фаза 3, данные**: T017 → T018 → T019 → T020 → T021.
-- **Фаза 3, страницы**: T015 и T021 → T023; T016, T021, T022 и T023 → T024; T024 → T025 → T026.
-- **Фаза 4**: T027 → T028 → T029.
+- **Фаза 1**: T001 → T003.
+- **Фаза 2**: T005 → T006; все → T009.
+- **Фаза 3, правила отчёта**: T010 и T011 → T012 → T013.
+- **Фаза 3, данные**: T014 → T015 → T016 → T017 → T018; T012, T013 и T018 → T019.
+- **Фаза 3, экраны**: T011 → T021; T020 → T024; T018, T021, T022, T023 и T024 → T025 → T026 → T027.
+- **Фаза 5**: T031 → T032 → T033 → T034 → T035 → T036 → T037.
 
 ---
 
 ## Parallel Example: User Story 1
 
-Две цепочки не зависят друг от друга и сходятся на T023:
+Две цепочки не зависят друг от друга и сходятся на T019:
 
 ```text
-Правила отчёта:     T013, T014 → T015, T016
-Данные из Zenkit:   T017 → T018 → T019 → T020 → T021
+Правила отчёта:     T010, T011 → T012, T013
+Данные из Zenkit:   T014 → T015 → T016 → T017 → T018
 ```
 
-Если их делают два исполнителя одновременно, каждому нужна своя рабочая копия (`git worktree`): в общей копии незаконченный код одного ломает сборку другому.
+Если их делают два исполнителя одновременно, каждому нужны своя рабочая копия (`git worktree`) и своя временная ветка от `001-closed-tasks-report`: в общей копии незаконченный код одного ломает проверку другому. Обе ветки сливаются в `001-closed-tasks-report` до T019.
 
 ---
 
@@ -148,10 +160,11 @@
 ### MVP First (User Story 1 Only)
 
 1. Выполнить фазы 1, 2 и 3.
-2. Остановиться и посмотреть на результат T025. Порталом уже можно пользоваться, выбирая дату вручную.
+2. Остановиться и показать портал владельцу; фазу 4 начинать после его ответа. На компьютере порталом уже можно пользоваться, выбирая дату в поле.
 
 ### Incremental Delivery
 
-1. Фазы 1–3: отчёт за любой день.
-2. Фаза 4: переход между днями и количество.
-3. Фаза 5: полная проверка.
+1. Фазы 1–3: отчёт за любой день на компьютере.
+2. Фаза 4: соседние дни и количество.
+3. Фаза 5: портал на телефоне.
+4. Фаза 6: полная проверка.
