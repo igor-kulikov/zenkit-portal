@@ -37,14 +37,14 @@ afterEach(() => {
 });
 
 describe("запрос", () => {
-  test("GET отправляется с ключом, без cookie и без кэша браузера", async () => {
+  test("GET отправляется с ключом, без cookie, кэша браузера и переадресации", async () => {
     const { http, fetch } = setup(json([1]));
 
     await expect(http.get(FOLDERS)).resolves.toEqual([1]);
 
     const [url, init] = fetch.mock.calls[0]!;
     expect(url).toBe("https://base.zenkit.com/api/v1/users/me/workspacesWithLists");
-    expect(init).toMatchObject({ method: "GET", credentials: "omit", cache: "no-store" });
+    expect(init).toMatchObject({ method: "GET", credentials: "omit", cache: "no-store", redirect: "error" });
     expect(new Headers(init?.headers).get("Zenkit-API-Key")).toBe(KEY);
     expect(init?.body).toBeUndefined();
   });

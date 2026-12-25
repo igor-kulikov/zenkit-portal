@@ -53,6 +53,8 @@ export function createHttp({ apiKey, fetch, sleep }: HttpOptions): Http {
         headers,
         credentials: "omit",
         cache: "no-store",
+        // При переадресации браузер отправил бы ключ по новому адресу, минуя белый список.
+        redirect: "error",
         signal: controller.signal,
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
