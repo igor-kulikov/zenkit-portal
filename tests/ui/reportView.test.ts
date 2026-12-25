@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { DayReport } from "../../src/report/model";
 import { createReportView } from "../../src/ui/reportView";
 import type { ReportState, ReportView } from "../../src/ui/reportView";
@@ -93,6 +93,65 @@ describe("выбор дня", () => {
       pickDate(value);
     }
     expect(options.navigate).not.toHaveBeenCalled();
+  });
+
+  describe("набор с клавиатуры", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      ready(empty);
+    });
+    afterEach(() => vi.useRealTimers());
+
+    function type(...values: string[]) {
+      for (const value of values) {
+        input().dispatchEvent(new KeyboardEvent("keydown"));
+        pickDate(value);
+        vi.advanceTimersByTime(300);
+      }
+    }
+
+    test("отчёт открывается один раз, после паузы", () => {
+      type("2026-01-24", "2026-12-24", "2026-12-02", "2026-12-20");
+      expect(options.navigate).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(700);
+      expect(options.navigate.mock.calls).toEqual([[{ view: "report", date: "2026-12-20" }]]);
+    });
+
+    test("данные, пришедшие во время набора, не меняют поле", () => {
+      type("2026-01-24");
+      ready(full);
+      expect(input().value).toBe("2026-01-24");
+      vi.advanceTimersByTime(700);
+      expect(options.navigate).toHaveBeenCalledWith({ view: "report", date: "2026-01-24" });
+    });
+
+    test("«Сегодня» и уход с экрана отменяют набранное", () => {
+      type("2026-01-24");
+      clickButton(view.element, "Сегодня");
+      vi.advanceTimersByTime(700);
+      expect(options.navigate.mock.calls).toEqual([[{ view: "report", date: null }]]);
+      expect(input().value).toBe(DATE);
+
+      type("2026-01-24");
+      view.element.remove();
+      vi.advanceTimersByTime(700);
+      expect(options.navigate).toHaveBeenCalledOnce();
+    });
+
+    test("после набора дата из календаря открывается сразу", () => {
+      type("2026-01-24");
+      input().dispatchEvent(new Event("pointerdown"));
+      pickDate("2026-12-03");
+      expect(options.navigate.mock.calls).toEqual([[{ view: "report", date: "2026-12-03" }]]);
+      vi.advanceTimersByTime(700);
+      expect(options.navigate).toHaveBeenCalledOnce();
+    });
+
+    test("недописанная дата заменяется прежней, когда поле теряет фокус", () => {
+      type("0202-12-24");
+      input().dispatchEvent(new Event("blur"));
+      expect(input().value).toBe(DATE);
+    });
   });
 
   test("«Сегодня» открывает отчёт без даты в адресе", () => {

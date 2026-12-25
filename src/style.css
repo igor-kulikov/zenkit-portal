@@ -1,4 +1,212 @@
 :root {
   color-scheme: light dark;
+  --background: light-dark(#f5f6f8, #15171b);
+  --surface: light-dark(#ffffff, #1f2228);
+  --border: light-dark(#d5d9e0, #383d47);
+  --text: light-dark(#1b1f27, #e8eaee);
+  --muted: light-dark(#5c6573, #a0a8b5);
+  --accent: light-dark(#1a5fc4, #8ab8ff);
+  --done: light-dark(#1b7f3b, #6fd08c);
+  --alert-background: light-dark(#fff4e0, #3a2e17);
+  --alert-border: light-dark(#d08a1d, #b98632);
   font-family: system-ui, sans-serif;
+  line-height: 1.4;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--text);
+}
+
+#app {
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: 1rem;
+}
+
+.screen,
+.report {
+  display: grid;
+  /* Без нуля длинное слово растянуло бы колонку шире экрана. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+
+h1,
+h2,
+p,
+ul {
+  margin: 0;
+  padding: 0;
+}
+
+h1 {
+  font-size: 1.4rem;
+}
+
+h2 {
+  font-size: 1.05rem;
+}
+
+h1,
+h2,
+p,
+li {
+  overflow-wrap: anywhere;
+}
+
+ul {
+  list-style: none;
+}
+
+button,
+input {
+  min-height: 2.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  padding: 0 0.9rem;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:hover:enabled {
+  border-color: var(--accent);
+}
+
+button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+button[type="submit"] {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--accent);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.day-picker,
+.data-time,
+.links,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.links,
+.actions {
+  column-gap: 1.5rem;
+}
+
+.data-time,
+.note,
+.loading,
+.saved {
+  color: var(--muted);
+}
+
+.data-time {
+  justify-content: space-between;
+}
+
+.data-time button {
+  color: var(--text);
+}
+
+.key-form {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.key-form button {
+  justify-self: start;
+}
+
+.total {
+  font-weight: 600;
+}
+
+.alert {
+  display: grid;
+  justify-items: start;
+  gap: 0.6rem;
+  border: 1px solid var(--alert-border);
+  border-radius: 0.5rem;
+  padding: 0.75rem 1rem;
+  background: var(--alert-background);
+}
+
+.names {
+  padding-left: 1.2rem;
+  list-style: disc;
+}
+
+.list {
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  padding: 0.75rem 1rem;
+  background: var(--surface);
+}
+
+.tasks > li {
+  padding: 0.35rem 0;
+}
+
+.tasks > li + li {
+  border-top: 1px solid var(--border);
+}
+
+.subtasks {
+  padding-left: 1.5rem;
+}
+
+.item {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.2rem 0;
+}
+
+.item .title {
+  flex: 1;
+  min-width: 0;
+}
+
+.item time,
+.item .state {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.mark {
+  color: var(--done);
+  font-weight: 700;
+}
+
+.heading-only {
+  color: var(--muted);
 }

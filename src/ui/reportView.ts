@@ -30,6 +30,9 @@ export interface ReportViewOptions {
  */
 const MIN_DATE = "2000-01-01";
 
+/** Браузер сообщает о каждой набранной цифре, поэтому дату с клавиатуры портал открывает после паузы. */
+const TYPING_PAUSE_MS = 700;
+
 const badDateTexts: Readonly<Record<BadDate, string>> = {
   future: "Нельзя выбрать будущую дату",
   invalid: "Дата должна быть в формате ГГГГ-ММ-ДД",
@@ -37,12 +40,43 @@ const badDateTexts: Readonly<Record<BadDate, string>> = {
 
 /** Экран создаётся один раз и обновляется через `render`, чтобы поле даты не теряло фокус при вводе. */
 export function createReportView({ navigate, onRefresh, onRetry }: ReportViewOptions): ReportView {
-  const openToday = () => navigate({ view: "report", date: null });
-
   const dateInput = el("input", { type: "date", id: "report-date", min: MIN_DATE });
-  dateInput.addEventListener("change", () => {
-    if (dateInput.value >= MIN_DATE) {
+  /** Дата показанного отчёта; в поле в это время может быть недописанная. */
+  let shownDate = "";
+  let typing = false;
+  let typingTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const openPicked = () => {
+    // Пока таймер ждал, пользователь мог перейти на другой экран.
+    if (dateInput.isConnected && dateInput.value >= MIN_DATE && dateInput.value !== shownDate) {
       navigate({ view: "report", date: dateInput.value });
+    }
+  };
+  const showInField = (date: string) => {
+    clearTimeout(typingTimer);
+    shownDate = date;
+    if (dateInput.value !== date) {
+      dateInput.value = date;
+    }
+  };
+  const openToday = () => {
+    showInField(shownDate);
+    navigate({ view: "report", date: null });
+  };
+
+  dateInput.addEventListener("keydown", () => (typing = true));
+  dateInput.addEventListener("pointerdown", () => (typing = false));
+  dateInput.addEventListener("change", () => {
+    clearTimeout(typingTimer);
+    if (typing) {
+      typingTimer = setTimeout(openPicked, TYPING_PAUSE_MS);
+    } else {
+      openPicked();
+    }
+  });
+  dateInput.addEventListener("blur", () => {
+    if (dateInput.value < MIN_DATE) {
+      showInField(shownDate);
     }
   });
 
@@ -85,9 +119,12 @@ export function createReportView({ navigate, onRefresh, onRetry }: ReportViewOpt
     element,
     render(state, today) {
       const date = state.status === "bad-date" ? "" : state.date;
-      dateInput.max = today;
-      if (dateInput.value !== date) {
-        dateInput.value = date;
+      // Любое изменение поля прерывает набор с клавиатуры, поэтому без нужды оно не меняется.
+      if (dateInput.max !== today) {
+        dateInput.max = today;
+      }
+      if (shownDate !== date || date === "") {
+        showInField(date);
       }
       content.replaceChildren(...contentOf(state));
     },
