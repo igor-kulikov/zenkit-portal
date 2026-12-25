@@ -1,0 +1,151 @@
+import type { DayReport, ListSection, TaskEntry } from "../report/model";
+import type { ZenkitErrorReason } from "../zenkit/errors";
+import { dayText, timeText } from "./dates";
+import { alertBox, button, el, loadingBox, nameList, screenLink } from "./dom";
+import type { Navigate } from "./dom";
+import { errorText } from "./errorText";
+import type { BadDate } from "./route";
+
+export type ReportState =
+  | { readonly status: "loading"; readonly date: string }
+  | { readonly status: "ready"; readonly date: string; readonly report: DayReport }
+  | { readonly status: "error"; readonly date: string; readonly reason: ZenkitErrorReason }
+  | { readonly status: "bad-date"; readonly problem: BadDate };
+
+export interface ReportView {
+  readonly element: HTMLElement;
+  render(state: ReportState, today: string): void;
+}
+
+export interface ReportViewOptions {
+  readonly navigate: Navigate;
+  /** Загрузить данные заново. */
+  readonly onRefresh: () => void;
+  readonly onRetry: () => void;
+}
+
+/**
+ * Более ранние даты поле не открывает: пока год вводят с клавиатуры, браузер по очереди сообщает
+ * о годах 0002, 0020 и 0202, и на каждый портал загружал бы всю историю.
+ */
+const MIN_DATE = "2000-01-01";
+
+const badDateTexts: Readonly<Record<BadDate, string>> = {
+  future: "Нельзя выбрать будущую дату",
+  invalid: "Дата должна быть в формате ГГГГ-ММ-ДД",
+};
+
+/** Экран создаётся один раз и обновляется через `render`, чтобы поле даты не теряло фокус при вводе. */
+export function createReportView({ navigate, onRefresh, onRetry }: ReportViewOptions): ReportView {
+  const openToday = () => navigate({ view: "report", date: null });
+
+  const dateInput = el("input", { type: "date", id: "report-date", min: MIN_DATE });
+  dateInput.addEventListener("change", () => {
+    if (dateInput.value >= MIN_DATE) {
+      navigate({ view: "report", date: dateInput.value });
+    }
+  });
+
+  const content = el("div", { className: "report" });
+  const element = el(
+    "section",
+    { className: "screen" },
+    el(
+      "div",
+      { className: "day-picker" },
+      el("label", { htmlFor: dateInput.id }, "День"),
+      dateInput,
+      button("Сегодня", openToday),
+    ),
+    content,
+    el(
+      "nav",
+      { className: "links" },
+      screenLink("Элементы без даты закрытия", { view: "undated" }, navigate),
+      screenLink("Ключ Zenkit", { view: "settings" }, navigate),
+    ),
+  );
+
+  function contentOf(state: ReportState): Node[] {
+    if (state.status === "bad-date") {
+      return [alertBox(el("p", {}, badDateTexts[state.problem]))];
+    }
+    const heading = el("h1", {}, dayText(state.date));
+    switch (state.status) {
+      case "loading":
+        return [heading, loadingBox()];
+      case "error":
+        return [heading, alertBox(el("p", {}, errorText(state.reason)), button("Повторить", onRetry))];
+      case "ready":
+        return [heading, ...reportContent(state.report, onRefresh)];
+    }
+  }
+
+  return {
+    element,
+    render(state, today) {
+      const date = state.status === "bad-date" ? "" : state.date;
+      dateInput.max = today;
+      if (dateInput.value !== date) {
+        dateInput.value = date;
+      }
+      content.replaceChildren(...contentOf(state));
+    },
+  };
+}
+
+function reportContent(report: DayReport, onRefresh: () => void): Node[] {
+  const incomplete = report.failedLists.length > 0;
+  const nodes: Node[] = [
+    el(
+      "div",
+      { className: "data-time" },
+      el("span", {}, `Данные получены в ${timeText(report.loadedAt)}`),
+      button("Обновить", onRefresh),
+    ),
+  ];
+  if (incomplete) {
+    nodes.push(
+      alertBox(el("p", {}, "Отчёт неполный. Не загружены списки:"), nameList(report.failedLists)),
+    );
+  }
+  if (report.lists.length === 0) {
+    const text = incomplete ? "В загруженных списках закрытых задач нет" : "За этот день закрытых задач нет";
+    nodes.push(el("p", { className: "empty" }, text));
+  }
+  nodes.push(...report.lists.map(listSection));
+  return nodes;
+}
+
+function listSection(list: ListSection): HTMLElement {
+  return el(
+    "section",
+    { className: "list" },
+    el("h2", {}, list.name),
+    el("ul", { className: "tasks" }, ...list.tasks.map(taskItem)),
+  );
+}
+
+function taskItem(task: TaskEntry): HTMLElement {
+  const line =
+    task.closedAt === null
+      ? el(
+          "div",
+          { className: "item heading-only" },
+          el("span", { className: "title" }, task.title),
+          el("span", { className: "state" }, task.closed ? "закрыта" : "открыта"),
+        )
+      : closedItem(task.title, task.closedAt);
+  const subtasks = task.subtasks.map((subtask) => el("li", {}, closedItem(subtask.text, subtask.closedAt)));
+  return el("li", {}, line, subtasks.length > 0 ? el("ul", { className: "subtasks" }, ...subtasks) : null);
+}
+
+function closedItem(text: string, closedAt: number): HTMLElement {
+  return el(
+    "div",
+    { className: "item closed" },
+    el("span", { className: "mark", ariaHidden: "true" }, "✓"),
+    el("span", { className: "title" }, text),
+    el("time", { dateTime: new Date(closedAt).toISOString() }, timeText(closedAt)),
+  );
+}

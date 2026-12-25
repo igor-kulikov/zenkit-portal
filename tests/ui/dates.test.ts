@@ -1,0 +1,19 @@
+import { expect, test } from "vitest";
+import { dateOf, dayText, timeText } from "../../src/ui/dates";
+
+test("дата берётся по местному времени", () => {
+  expect(dateOf(Date.UTC(2026, 11, 24, 22, 59))).toBe("2026-12-24");
+  expect(dateOf(Date.UTC(2026, 11, 24, 23, 0))).toBe("2026-12-25");
+  expect(dateOf(new Date(2026, 0, 5).getTime())).toBe("2026-01-05");
+});
+
+test("день с днём недели", () => {
+  expect(dayText("2026-12-24")).toBe("24 декабря 2026, четверг");
+  expect(dayText("2026-03-01")).toBe("1 марта 2026, воскресенье");
+});
+
+test("время местное, с нулями впереди, полночь — 00:00", () => {
+  expect(timeText(Date.UTC(2026, 11, 24, 8, 5))).toBe("09:05");
+  expect(timeText(Date.UTC(2026, 11, 24, 23, 0))).toBe("00:00");
+  expect(timeText(Date.UTC(2026, 6, 1, 18, 30))).toBe("20:30");
+});
