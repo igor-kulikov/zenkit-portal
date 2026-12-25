@@ -1,0 +1,132 @@
+import { compareNames } from "../report/listOrder";
+import type { HistoryEvent, Task, TaskList } from "../report/model";
+import type { Api } from "../zenkit/api";
+import { ZenkitError } from "../zenkit/errors";
+import type { Folder } from "../zenkit/parse";
+
+/** Данные, полученные из Zenkit за одну загрузку. */
+export interface Snapshot {
+  /** Все списки To Do, в том числе незагруженные. */
+  readonly lists: readonly TaskList[];
+  readonly events: readonly HistoryEvent[];
+  readonly tasks: readonly Task[];
+  /** Что не загрузилось, для показа пользователю; пусто, если загружено всё. */
+  readonly failedLists: readonly string[];
+  /** С какого момента загружены события; `null` — вся история и задачи всех списков. */
+  readonly since: number | null;
+  /** Когда началась загрузка. */
+  readonly loadedAt: number;
+}
+
+/** Данные для отчёта: события с момента `since` и задачи списков, которых эти события касаются. */
+export async function loadSince(api: Api, since: number, now: number): Promise<Snapshot> {
+  const folders = await loadFolders(api);
+  const feeds = await loadFeeds(folders, (folder) => api.eventsSince(folder.id, since));
+  const lists = folders.flatMap((folder) => folder.lists);
+  const touched = touchedLists(lists, feeds.events);
+  const entries = await loadTasks(api, touched);
+  return snapshot({ lists, feeds, entries, since, now });
+}
+
+/** Данные для элементов без даты: вся история и задачи всех списков. */
+export async function loadAll(api: Api, now: number): Promise<Snapshot> {
+  const folders = await loadFolders(api);
+  const lists = folders.flatMap((folder) => folder.lists);
+  const [feeds, entries] = await Promise.all([
+    loadFeeds(folders, (folder) => api.allEvents(folder.id)),
+    loadTasks(api, lists),
+  ]);
+  return snapshot({ lists, feeds, entries, since: null, now });
+}
+
+interface Feeds {
+  readonly events: readonly HistoryEvent[];
+  readonly failed: readonly Folder[];
+}
+
+interface Entries {
+  readonly tasks: readonly Task[];
+  readonly failed: readonly TaskList[];
+}
+
+async function loadFolders(api: Api): Promise<Folder[]> {
+  const [key, folders] = await Promise.allSettled([api.checkKey(), api.folders()]);
+  // Сначала ключ: с неверным ключом перечень папок приходит пустым, но без ошибки.
+  if (key.status === "rejected") {
+    throw key.reason;
+  }
+  if (folders.status === "rejected") {
+    throw folders.reason;
+  }
+  return folders.value;
+}
+
+async function loadFeeds(
+  folders: readonly Folder[],
+  load: (folder: Folder) => Promise<HistoryEvent[]>,
+): Promise<Feeds> {
+  const { values, failed, firstError } = await settle(folders, load);
+  if (folders.length > 0 && failed.length === folders.length) {
+    throw firstError;
+  }
+  return { events: values.flat(), failed };
+}
+
+async function loadTasks(api: Api, lists: readonly TaskList[]): Promise<Entries> {
+  const { values, failed } = await settle(lists, (list) => api.tasks(list.id));
+  return { tasks: values.flat(), failed };
+}
+
+/** Списки, в которых есть события, и списки, в которые перенесли задачи. */
+function touchedLists(lists: readonly TaskList[], events: readonly HistoryEvent[]): TaskList[] {
+  const ids = new Set(events.map((event) => event.listId));
+  const shortIds = new Set(events.flatMap((event) => (event.kind === "TaskMoved" ? [event.toListShortId] : [])));
+  return lists.filter((list) => ids.has(list.id) || shortIds.has(list.shortId));
+}
+
+function snapshot(parts: {
+  lists: readonly TaskList[];
+  feeds: Feeds;
+  entries: Entries;
+  since: number | null;
+  now: number;
+}): Snapshot {
+  const { lists, feeds, entries, since, now } = parts;
+  const failedLists = new Set([...feeds.failed.flatMap((folder) => folder.lists), ...entries.failed]);
+  // В ленте папки без списков могут быть закрытия задач, которые потом перенесли в другую папку.
+  const failedFolders = feeds.failed.filter((folder) => folder.lists.length === 0);
+  return {
+    lists,
+    events: feeds.events,
+    tasks: entries.tasks,
+    failedLists: [
+      ...[...failedLists].map((list) => list.name).sort(compareNames),
+      ...failedFolders.map((folder) => `папка «${folder.name}»`).sort(compareNames),
+    ],
+    since,
+    loadedAt: now,
+  };
+}
+
+/** Выполняет `load` для всех элементов сразу. Сбои Zenkit собирает, ошибки в коде портала пропускает дальше. */
+async function settle<Item, Value>(
+  items: readonly Item[],
+  load: (item: Item) => Promise<Value>,
+): Promise<{ values: Value[]; failed: Item[]; firstError: ZenkitError | undefined }> {
+  const results = await Promise.allSettled(items.map(load));
+  const values: Value[] = [];
+  const failed: Item[] = [];
+  let firstError: ZenkitError | undefined;
+  results.forEach((result, index) => {
+    if (result.status === "fulfilled") {
+      values.push(result.value);
+      return;
+    }
+    if (!(result.reason instanceof ZenkitError)) {
+      throw result.reason;
+    }
+    firstError ??= result.reason;
+    failed.push(items[index]!);
+  });
+  return { values, failed, firstError };
+}

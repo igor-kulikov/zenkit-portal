@@ -1,0 +1,143 @@
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import { createCache } from "../../src/loading/cache";
+import type { Api } from "../../src/zenkit/api";
+import { ZenkitError } from "../../src/zenkit/errors";
+
+const MINUTE = 60_000;
+const DAY = 1_000_000_000;
+
+let now: number;
+/** Если задано, загрузка перечня папок ждёт завершения этого обещания. */
+let gate: Promise<void> | undefined;
+let api: { [Name in keyof Api]: ReturnType<typeof vi.fn<Api[Name]>> };
+
+beforeEach(() => {
+  now = DAY * 10;
+  gate = undefined;
+  api = {
+    checkKey: vi.fn(async () => undefined),
+    folders: vi.fn(async () => {
+      await gate;
+      return [
+        { id: 1, name: "Дом", lists: [] },
+        { id: 2, name: "Работа", lists: [] },
+      ];
+    }),
+    tasks: vi.fn(async () => []),
+    eventsSince: vi.fn(async () => []),
+    allEvents: vi.fn(async () => []),
+  };
+});
+
+const newCache = () => createCache(api, () => now);
+/** Сколько раз начиналась загрузка. */
+const loads = () => api.checkKey.mock.calls.length;
+
+describe("срок", () => {
+  test("данные действуют 5 минут от начала загрузки, а не от её окончания", async () => {
+    const cache = newCache();
+    let open = () => {};
+    gate = new Promise((resolve) => (open = resolve));
+    const loading = cache.since(DAY);
+    now += 3 * MINUTE;
+    open();
+    const first = await loading;
+    expect(first.loadedAt).toBe(DAY * 10);
+
+    now += 2 * MINUTE - 1;
+    expect(await cache.since(DAY)).toBe(first);
+    now += 1;
+    expect(await cache.since(DAY)).not.toBe(first);
+    expect(loads()).toBe(2);
+  });
+
+  test("если часы перевели назад, данные загружаются заново", async () => {
+    const cache = newCache();
+    await cache.since(DAY);
+    now -= 1;
+    await cache.since(DAY);
+    expect(loads()).toBe(2);
+  });
+});
+
+describe("период", () => {
+  test("для более позднего дня хватает загруженного, для более раннего нужна новая загрузка", async () => {
+    const cache = newCache();
+    const first = await cache.since(DAY * 5);
+    expect(await cache.since(DAY * 6)).toBe(first);
+    const earlier = await cache.since(DAY * 4);
+    expect(earlier.since).toBe(DAY * 4);
+    expect(await cache.since(DAY * 5)).toBe(earlier);
+    expect(loads()).toBe(2);
+  });
+
+  test("вся история подходит для любого дня, а данные дня для неё — нет", async () => {
+    const cache = newCache();
+    await cache.since(DAY * 5);
+    const all = await cache.all();
+    expect(all.since).toBeNull();
+    expect(await cache.since(DAY)).toBe(all);
+    expect(await cache.all()).toBe(all);
+    expect(loads()).toBe(2);
+  });
+
+  test("из двух одновременных загрузок остаётся та, что охватывает больший период", async () => {
+    const cache = newCache();
+    const [earlier] = await Promise.all([cache.since(DAY * 4), cache.since(DAY * 5)]);
+    expect(await cache.since(DAY * 4)).toBe(earlier);
+    expect(loads()).toBe(2);
+  });
+});
+
+describe("что не сохраняется", () => {
+  test("неполные данные", async () => {
+    const cache = newCache();
+    api.eventsSince.mockRejectedValueOnce(new ZenkitError("unavailable", "503"));
+    expect((await cache.since(DAY)).failedLists).toEqual(["папка «Дом»"]);
+    expect((await cache.since(DAY)).failedLists).toEqual([]);
+    expect(loads()).toBe(2);
+  });
+
+  test("ошибки", async () => {
+    const cache = newCache();
+    api.checkKey.mockRejectedValueOnce(new ZenkitError("unavailable", "503"));
+    await expect(cache.all()).rejects.toMatchObject({ reason: "unavailable" });
+    await expect(cache.all()).resolves.toMatchObject({ failedLists: [] });
+  });
+});
+
+describe("одновременные запросы", () => {
+  test("одинаковые вызывают одну загрузку", async () => {
+    const cache = newCache();
+    const [a, b] = await Promise.all([cache.since(DAY), cache.since(DAY)]);
+    expect(a).toBe(b);
+    await Promise.all([cache.all(), cache.all()]);
+    expect(loads()).toBe(2);
+  });
+});
+
+describe("clear", () => {
+  test("забывает загруженное", async () => {
+    const cache = newCache();
+    await cache.since(DAY);
+    await cache.all();
+    cache.clear();
+    await cache.since(DAY);
+    expect(loads()).toBe(3);
+  });
+
+  test("загрузка, начатая раньше, в кэш не попадает и к новым запросам не относится", async () => {
+    const cache = newCache();
+    let open = () => {};
+    gate = new Promise((resolve) => (open = resolve));
+    const before = cache.since(DAY);
+    cache.clear();
+    const after = cache.since(DAY);
+    open();
+
+    const [old, fresh] = await Promise.all([before, after]);
+    expect(old).not.toBe(fresh);
+    expect(await cache.since(DAY)).toBe(fresh);
+    expect(loads()).toBe(2);
+  });
+});

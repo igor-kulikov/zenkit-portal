@@ -1,0 +1,20 @@
+[
+  {
+    "id": 1,
+    "name": "Дом",
+    "lists": [
+      { "id": 11, "shortId": "def", "name": "Ремонт", "resourceType": "taskList", "deprecated_at": null },
+      { "id": 10, "shortId": "abc", "name": "Покупки", "resourceType": "taskList", "deprecated_at": null },
+      { "id": 12, "shortId": "old", "name": "Архивный список", "resourceType": "taskList", "deprecated_at": "2025-01-01T00:00:00.000Z" }
+    ]
+  },
+  {
+    "id": 2,
+    "name": "Работа",
+    "lists": [
+      { "id": 20, "shortId": "ghi", "name": "Проект", "resourceType": "taskList", "deprecated_at": null },
+      { "id": 21, "shortId": "jkl", "name": "Таблица", "resourceType": "collection", "deprecated_at": null }
+    ]
+  },
+  { "id": 3, "name": "Пустая папка", "lists": [] }
+]

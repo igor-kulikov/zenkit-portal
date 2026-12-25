@@ -1,0 +1,49 @@
+{
+  "thereAreMoreResults": true,
+  "activities": [
+    {
+      "id": 920, "type": 34, "created_at": "2026-12-25T18:20:00.000Z", "listId": 10, "listEntryShortId": "t-food",
+      "changedData": { "checklist": { "uuid": "cl-food" }, "checklistItem": { "text": "Хлеб" } }
+    },
+    {
+      "id": 919, "type": 33, "created_at": "2026-12-25T18:10:00.000Z", "listId": 10, "listEntryShortId": "t-food",
+      "changedData": { "checklist": { "uuid": "cl-food" }, "from": { "text": "Молоко" }, "to": { "text": "Молоко безлактозное" } }
+    },
+    {
+      "id": 918, "type": 34, "created_at": "2026-12-25T18:00:00.000Z", "listId": 10, "listEntryShortId": "t-food",
+      "changedData": { "checklist": { "uuid": "cl-food" }, "checklistItem": { "text": "Молоко" } }
+    },
+    {
+      "id": 917, "type": 35, "created_at": "2026-12-25T17:50:00.000Z", "listId": 10, "listEntryShortId": "t-food",
+      "changedData": { "checklist": { "uuid": "cl-food" }, "checklistItem": { "text": "Сыр" } }
+    },
+    {
+      "id": 916, "type": 34, "created_at": "2026-12-25T17:40:00.000Z", "listId": 10, "listEntryShortId": "t-food",
+      "changedData": { "checklist": { "uuid": "cl-food" }, "checklistItem": { "text": "Сыр" } }
+    },
+    {
+      "id": 915, "type": 36, "created_at": "2026-12-25T17:30:00.000Z", "listId": 10, "listEntryShortId": "t-food",
+      "changedData": { "checklist": { "uuid": "cl-food" }, "checklistItem": { "text": "Масло" } }
+    },
+    {
+      "id": 914, "type": 34, "created_at": "2026-12-25T17:20:00.000Z", "listId": 10, "listEntryShortId": "t-food",
+      "changedData": { "checklist": { "uuid": "cl-food" }, "checklistItem": { "text": "Масло" } }
+    },
+    {
+      "id": 913, "type": 3, "created_at": "2026-12-25T16:00:00.000Z", "listId": 10, "listEntryShortId": "t-paint",
+      "changedData": { "listEntryTo": { "shortId": "t-paint-new" }, "listTo": { "shortId": "def" } }
+    },
+    {
+      "id": 912, "type": 2, "created_at": "2026-12-25T15:30:00.000Z", "listId": 10, "listEntryShortId": "t-paint",
+      "changedData": { "categories": { "valueFromIsDone": false, "valueToIsDone": true } }
+    },
+    {
+      "id": 911, "type": 99, "created_at": "2026-12-25T15:00:00.000Z", "listId": 10, "listEntryShortId": "t-food",
+      "changedData": { "something": "new" }
+    },
+    {
+      "id": 910, "type": 2, "created_at": "2026-12-25T12:05:00.000Z", "listId": 10, "listEntryShortId": "t-gift",
+      "changedData": { "categories": { "valueFromIsDone": false, "valueToIsDone": true } }
+    }
+  ]
+}

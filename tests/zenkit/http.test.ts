@@ -183,6 +183,23 @@ test("одновременно выполняется не больше 6 зап
   expect(total).toBe(40);
 });
 
+test("за минуту отправляется не больше 100 запросов, остальные ждут и не теряются", async () => {
+  vi.useFakeTimers();
+  const fetch = vi.fn<typeof globalThis.fetch>(async () => json([]));
+  const http = createHttp({ apiKey: KEY, fetch, sleep: async () => undefined });
+
+  const all = Promise.all(Array.from({ length: 230 }, (_, i) => http.get(`/lists/${i}/elements`)));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(fetch).toHaveBeenCalledTimes(100);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(fetch).toHaveBeenCalledTimes(100);
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(fetch).toHaveBeenCalledTimes(200);
+  await vi.advanceTimersByTimeAsync(61_000);
+  expect(fetch).toHaveBeenCalledTimes(230);
+  await expect(all).resolves.toHaveLength(230);
+});
+
 describe("checkKey", () => {
   test("обращается к /users/me и не читает тело, в котором есть ключ", async () => {
     const response = json({ apiKey: KEY });

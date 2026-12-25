@@ -3,6 +3,13 @@ import { ZenkitError } from "./errors";
 const BASE_URL = "https://base.zenkit.com/api/v1";
 const KEY_CHECK_PATH = "/users/me";
 const MAX_PARALLEL_REQUESTS = 6;
+/**
+ * Zenkit принимает около 250 запросов в минуту и считает в них проверочные запросы браузера (CORS),
+ * то есть каждый запрос портала — за два. Отказ на проверочный запрос скрипт не отличит от обрыва связи,
+ * поэтому портал не доводит до отказа, а ждёт сам. Секунда сверх минуты — запас на задержку сети.
+ */
+const MAX_REQUESTS_PER_PERIOD = 100;
+const PERIOD_MS = 61_000;
 const TIMEOUT_MS = 30_000;
 const RETRY_DELAYS_MS = [1_000, 3_000];
 
@@ -32,7 +39,19 @@ export interface Http {
 }
 
 export function createHttp({ apiKey, fetch, sleep }: HttpOptions): Http {
-  const withSlot = createLimiter(MAX_PARALLEL_REQUESTS);
+  const parallel = createSemaphore(MAX_PARALLEL_REQUESTS);
+  const perPeriod = createSemaphore(MAX_REQUESTS_PER_PERIOD);
+
+  async function withLimits<T>(action: () => Promise<T>): Promise<T> {
+    await parallel.acquire();
+    try {
+      await perPeriod.acquire();
+      setTimeout(perPeriod.release, PERIOD_MS);
+      return await action();
+    } finally {
+      parallel.release();
+    }
+  }
 
   /** Одна попытка. `read` вызывается только для успешного ответа, тело остальных не читается. */
   async function attempt<T>(
@@ -80,7 +99,7 @@ export function createHttp({ apiKey, fetch, sleep }: HttpOptions): Http {
     read: (response: Response) => Promise<T>,
   ): Promise<T> {
     for (let tries = 0; ; tries++) {
-      const { status, value } = await withSlot(() => attempt(method, path, body, read));
+      const { status, value } = await withLimits(() => attempt(method, path, body, read));
       if (status >= 200 && status < 300) {
         return value as T;
       }
@@ -129,26 +148,31 @@ function discardBody(response: Response): void {
   response.body?.cancel().catch(() => undefined);
 }
 
-/** Ограничивает число одновременно выполняемых действий; остальные ждут в порядке вызова. */
-function createLimiter(limit: number): <T>(action: () => Promise<T>) => Promise<T> {
+interface Semaphore {
+  acquire(): Promise<void>;
+  release(): void;
+}
+
+/** Выдаёт не больше `limit` мест одновременно; остальные ждут в порядке вызова. */
+function createSemaphore(limit: number): Semaphore {
   const waiting: (() => void)[] = [];
-  let running = 0;
-  return async (action) => {
-    if (running >= limit) {
-      // Место передаёт завершившееся действие, поэтому `running` при этом не меняется.
-      await new Promise<void>((resolve) => waiting.push(resolve));
-    } else {
-      running++;
-    }
-    try {
-      return await action();
-    } finally {
+  let free = limit;
+  return {
+    async acquire() {
+      if (free > 0) {
+        free--;
+      } else {
+        await new Promise<void>((resolve) => waiting.push(resolve));
+      }
+    },
+    release() {
       const next = waiting.shift();
       if (next === undefined) {
-        running--;
+        free++;
       } else {
+        // Место сразу переходит к ожидающему, поэтому `free` не меняется.
         next();
       }
-    }
+    },
   };
 }

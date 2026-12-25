@@ -1,0 +1,63 @@
+[
+  {
+    "shortId": "t-food",
+    "listId": 10,
+    "displayString": "Продукты на неделю",
+    "stage-uuid_categories": [1000],
+    "checklists": [
+      {
+        "uuid": "cl-food",
+        "items": [
+          { "text": "Хлеб", "checked": true },
+          { "text": "Молоко безлактозное", "checked": true },
+          { "text": "Сыр", "checked": false },
+          { "text": "Кофе", "checked": true }
+        ]
+      }
+    ]
+  },
+  {
+    "shortId": "t-gift",
+    "listId": 10,
+    "displayString": "Подарок на день рождения",
+    "stage-uuid_categories": [1001],
+    "checklists": []
+  },
+  {
+    "shortId": "t-old",
+    "listId": 10,
+    "displayString": "Список из старого приложения",
+    "stage-uuid_categories": [1001],
+    "checklists": [
+      {
+        "uuid": "cl-old",
+        "items": [
+          { "text": "Лампочки", "checked": true },
+          { "text": "Батарейки", "checked": true },
+          { "text": "Батарейки", "checked": true }
+        ]
+      }
+    ]
+  },
+  {
+    "shortId": "t-paint-new",
+    "listId": 11,
+    "displayString": "Покрасить стены в прихожей и коридоре, а потом проверить, что краска легла ровно, без разводов и пропущенных углов у водонагревателяустановленногонадраковиной",
+    "stage-uuid_categories": [1001],
+    "checklists": [{ "uuid": "cl-paint", "items": [{ "text": "Купить краску", "checked": true }] }]
+  },
+  {
+    "shortId": "t-html",
+    "listId": 11,
+    "displayString": "<img src=x onerror=alert(1)> Повесить полку",
+    "stage-uuid_categories": [1001],
+    "checklists": []
+  },
+  {
+    "shortId": "t-report",
+    "listId": 20,
+    "displayString": "Подготовить презентацию",
+    "stage-uuid_categories": [],
+    "checklists": [{ "uuid": "cl-report", "items": [] }]
+  }
+]

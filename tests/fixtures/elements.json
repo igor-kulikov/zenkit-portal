@@ -1,0 +1,15 @@
+[
+  { "id": 99, "uuid": "title-uuid", "resourceRole": "title", "elementData": {} },
+  {
+    "id": 100,
+    "uuid": "stage-uuid",
+    "resourceRole": "stage",
+    "elementData": {
+      "predefinedCategories": [
+        { "id": 1000, "name": "Готово", "resourceRole": "todo" },
+        { "id": 1001, "name": "К выполнению", "resourceRole": "done" },
+        { "id": 1002, "name": "В работе", "resourceRole": null }
+      ]
+    }
+  }
+]
