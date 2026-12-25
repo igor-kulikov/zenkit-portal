@@ -16,7 +16,7 @@
 
 **Language/Version**: TypeScript 7.1; для сборки Node.js 22.12 или новее
 
-**Primary Dependencies**: в готовом портале сторонних библиотек нет, кроме кода service worker, который добавляет `vite-plugin-pwa`; для сборки — Vite 8.4 и `vite-plugin-pwa` 2.0
+**Primary Dependencies**: в готовом портале сторонних библиотек нет, кроме кода, который добавляет `vite-plugin-pwa` (service worker и его регистрация); для сборки — Vite 8.4 и `vite-plugin-pwa` 2.0
 
 **Storage**: ключ Zenkit — в `localStorage`; данные о задачах — только в памяти, кэш на 5 минут
 
