@@ -16,7 +16,7 @@
 
 **Language/Version**: Java 25
 
-**Primary Dependencies**: Spring Boot 4.2.1 (веб-сервер и HTTP-клиент), Thymeleaf
+**Primary Dependencies**: Spring Boot 4.2.1 (веб-сервер и разбор JSON), Thymeleaf; запросы к Zenkit — `java.net.http.HttpClient` из JDK
 
 **Storage**: базы данных нет; кэш в памяти на 5 минут
 
