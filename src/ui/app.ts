@@ -4,7 +4,7 @@ import { dayBounds } from "../report/dayBounds";
 import { buildDayReport } from "../report/dayReport";
 import { findUndated } from "../report/undated";
 import { deleteKey, loadKey, onKeyChange, saveKey } from "../storage/keyStore";
-import { requestLog } from "../storage/requestLog";
+import { createRequestLog } from "../storage/requestLog";
 import { ZenkitError } from "../zenkit/errors";
 import type { ZenkitErrorReason } from "../zenkit/errors";
 import { createScheduler } from "../zenkit/scheduler";
@@ -26,7 +26,7 @@ export interface AppOptions {
 }
 
 export function startApp({ root, fetch, clock }: AppOptions): void {
-  const scheduler = createScheduler(requestLog);
+  const scheduler = createScheduler(createRequestLog());
   const sessionFor = (apiKey: string) => createSession({ apiKey, fetch, clock, scheduler });
   const savedSession = () => {
     const key = loadKey();
@@ -63,23 +63,23 @@ export function startApp({ root, fetch, clock }: AppOptions): void {
       reportToday = today;
       waitForMidnight();
       if (route.view === "bad-date") {
-        renderReport({ status: "bad-date", problem: route.problem }, today);
+        renderReport({ status: "bad-date", problem: route.problem });
       } else {
-        void showReport(session, route.date ?? today, today);
+        void showReport(session, route.date ?? today);
       }
     }
   }
 
-  async function showReport({ cache }: Session, date: string, today: string): Promise<void> {
+  async function showReport({ cache }: Session, date: string): Promise<void> {
     const bounds = dayBounds(date);
-    renderReport({ status: "loading", date }, today);
+    renderReport({ status: "loading", date });
     await whileShown(
       async () => {
         const snapshot = await cache.since(bounds.start);
         return buildDayReport({ date, bounds, ...snapshot });
       },
-      (report) => renderReport({ status: "ready", date, report }, today),
-      (reason) => renderReport({ status: "error", date, reason }, today),
+      (report) => renderReport({ status: "ready", date, report }),
+      (reason) => renderReport({ status: "error", date, reason }),
     );
   }
 
@@ -129,7 +129,7 @@ export function startApp({ root, fetch, clock }: AppOptions): void {
     }
   }
 
-  function renderReport(state: ReportState, today: string): void {
+  function renderReport(state: ReportState): void {
     reportView ??= createReportView({
       navigate: (route) => {
         const isToday = route.view === "report" && route.date === dateOf(clock());
@@ -141,7 +141,7 @@ export function startApp({ root, fetch, clock }: AppOptions): void {
       },
       onRetry: show,
     });
-    reportView.render(state, today);
+    reportView.render(state, dateOf(clock()));
     if (reportView.element.parentElement !== root) {
       root.replaceChildren(reportView.element);
     }
@@ -195,16 +195,21 @@ export function startApp({ root, fetch, clock }: AppOptions): void {
     reportView = null;
   }
 
-  /** Если наступил новый день, заново показывает отчёт: меняются «Сегодня» и ограничение поля даты. */
+  /** Если наступил новый день, показывает отчёт за него или сдвигает ограничение поля даты. */
   function checkDay(): void {
     if (reportToday === null || document.visibilityState !== "visible") {
       return;
     }
-    if (reportToday === dateOf(clock())) {
-      waitForMidnight();
-    } else {
+    const today = dateOf(clock());
+    const shown = parseRoute(location.search, reportToday);
+    if (today !== reportToday && !(shown.view === "report" && shown.date !== null)) {
       show();
+      return;
     }
+    // Отчёт за дату из адреса от смены дня не зависит, загружать его заново незачем.
+    reportToday = today;
+    reportView?.setToday(today);
+    waitForMidnight();
   }
 
   function waitForMidnight(): void {

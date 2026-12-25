@@ -388,8 +388,22 @@ describe("наступил следующий день", () => {
     await showsReport("24 декабря 2026, четверг");
     now += DAY_MS;
     returnToScreen();
-    await showsReport("24 декабря 2026, четверг");
     expect(root.querySelector("input")!.max).toBe("2026-12-26");
+    // Отчёт не исчезает и не загружается заново, хотя его данные старше пяти минут.
+    expect(root.textContent).toContain("Кофе");
+    expect(loads()).toBe(1);
+
+    now += DAY_MS;
+    returnToScreen();
+    expect(root.querySelector("input")!.max).toBe("2026-12-27");
+  });
+
+  test("дата в адресе, которая была будущей, открывает отчёт, когда наступит", async () => {
+    start("/?date=2026-12-26");
+    await shows("Нельзя выбрать будущую дату");
+    now += DAY_MS;
+    returnToScreen();
+    await showsReport("26 декабря 2026, суббота");
   });
 
   test("отчёт сменяется и тогда, когда окно всё время было на экране", async () => {

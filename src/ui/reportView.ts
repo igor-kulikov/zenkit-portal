@@ -15,6 +15,8 @@ export type ReportState =
 export interface ReportView {
   readonly element: HTMLElement;
   render(state: ReportState, today: string): void;
+  /** Меняет самую позднюю дату, которую можно выбрать. */
+  setToday(today: string): void;
 }
 
 export interface ReportViewOptions {
@@ -117,14 +119,19 @@ export function createReportView({ navigate, onRefresh, onRetry }: ReportViewOpt
     }
   }
 
+  function setToday(today: string): void {
+    // Любое изменение поля прерывает набор с клавиатуры, поэтому без нужды оно не меняется.
+    if (dateInput.max !== today) {
+      dateInput.max = today;
+    }
+  }
+
   return {
     element,
+    setToday,
     render(state, today) {
       const date = state.status === "bad-date" ? "" : state.date;
-      // Любое изменение поля прерывает набор с клавиатуры, поэтому без нужды оно не меняется.
-      if (dateInput.max !== today) {
-        dateInput.max = today;
-      }
+      setToday(today);
       // Экран возвращают на страницу — в поле могла остаться дата, набранная перед уходом.
       if (shownDate !== date || date === "" || !element.isConnected) {
         showInField(date);

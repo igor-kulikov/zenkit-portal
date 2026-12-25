@@ -4,6 +4,9 @@ import type { Api } from "../zenkit/api";
 import { ZenkitError } from "../zenkit/errors";
 import type { Folder } from "../zenkit/parse";
 
+/** На сколько часы устройства могут спешить относительно часов Zenkit. */
+const CLOCK_DIFFERENCE_MS = 5 * 60_000;
+
 /** Данные, полученные из Zenkit за одну загрузку. */
 export interface Snapshot {
   /** Все списки To Do, в том числе незагруженные. */
@@ -32,11 +35,27 @@ export async function loadSince(api: Api, since: number, now: number): Promise<S
 export async function loadAll(api: Api, now: number): Promise<Snapshot> {
   const folders = await loadFolders(api);
   const lists = folders.flatMap((folder) => folder.lists);
-  // Загрузка длится больше минуты. Если что-то закрыть за это время, при таком порядке задача ещё открыта,
-  // а событие уже есть, и сверка его отбросит. При обратном порядке задача попала бы в элементы без даты.
+  // Загрузка длится больше минуты, и за это время что-то могут закрыть, открыть, переименовать или перенести.
+  // Ленты читаются после задач, поэтому такие события в них есть, а задачи этих списков читаются ещё раз:
+  // иначе задача и её история разошлись бы и закрытая задача выглядела бы закрытой без даты.
   const entries = await loadTasks(api, lists);
   const feeds = await loadFeeds(folders, (folder) => api.allEvents(folder.id));
-  return snapshot({ lists, feeds, entries, since: null, now });
+  const changed = touchedLists(
+    lists,
+    feeds.events.filter((event) => event.at >= now - CLOCK_DIFFERENCE_MS),
+  );
+  const updated = await loadTasks(api, changed);
+  const ids = new Set(changed.map((list) => list.id));
+  return snapshot({
+    lists,
+    feeds,
+    entries: {
+      tasks: [...entries.tasks.filter((task) => !ids.has(task.listId)), ...updated.tasks],
+      failed: [...entries.failed.filter((list) => !ids.has(list.id)), ...updated.failed],
+    },
+    since: null,
+    now,
+  });
 }
 
 interface Feeds {

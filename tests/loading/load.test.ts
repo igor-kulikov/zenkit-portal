@@ -5,7 +5,7 @@ import { findUndated } from "../../src/report/undated";
 import type { Api } from "../../src/zenkit/api";
 import { ZenkitError } from "../../src/zenkit/errors";
 import type { Folder } from "../../src/zenkit/parse";
-import { event, moved, task, taskClosed } from "../report/builders";
+import { event, moved, task, taskClosed, taskReopened } from "../report/builders";
 
 const list = (id: number, name: string, folderId: number): TaskList => ({ id, shortId: `l${id}`, name, folderId });
 const FOLDERS: Folder[] = [
@@ -19,7 +19,10 @@ const EVENTS: Record<number, HistoryEvent[]> = {
   3: [event(6, moved("new", "l20"), { listId: 30 })],
 };
 
-const unavailable = () => new ZenkitError("unavailable", "нет ответа");
+/** Начало загрузки; события из `EVENTS` намного старше. */
+const NOW = 100_000_000;
+
+const unavailable =() => new ZenkitError("unavailable", "нет ответа");
 
 function mocks() {
   const feed = async (folderId: number, _since?: number) => EVENTS[folderId] ?? [];
@@ -51,8 +54,8 @@ const reason = (promise: Promise<unknown>) =>
   );
 
 const loaders = [
-  ["loadSince", (api: Api) => loadSince(api, 100, 777)],
-  ["loadAll", (api: Api) => loadAll(api, 777)],
+  ["loadSince", (api: Api) => loadSince(api, 100, NOW)],
+  ["loadAll", (api: Api) => loadAll(api, NOW)],
 ] as const;
 
 describe("loadSince", () => {
@@ -78,33 +81,59 @@ describe("loadSince", () => {
 describe("loadAll", () => {
   test("загружает всю историю и задачи всех списков", async () => {
     const api = mocks();
-    const snapshot = await loadAll(api, 777);
+    const snapshot = await loadAll(api, NOW);
     expect(api.allEvents).toHaveBeenCalledTimes(3);
     expect(snapshot.tasks.map((item) => item.listId)).toEqual([10, 11, 20]);
-    expect(snapshot).toMatchObject({ failedLists: [], since: null, loadedAt: 777 });
+    expect(snapshot).toMatchObject({ failedLists: [], since: null, loadedAt: NOW });
     expect(api.eventsSince).not.toHaveBeenCalled();
   });
 
-  test("задача, закрытая во время загрузки, не попадает в элементы без даты", async () => {
-    let closed = false;
-    const step = () => new Promise((resolve) => setTimeout(resolve, 5));
+  describe("изменения во время загрузки не создают элементов без даты", () => {
+    const LATER = NOW + 30_000;
+    const inList10 = { task: "t", listId: 10 };
+    const closedBefore = event(5, taskClosed, inList10);
+    const open = task({ shortId: "t", listId: 10 });
+    const done = { ...open, closed: true };
+
+    test.each<[string, Task, HistoryEvent[], Task]>([
+      ["закрыта", open, [event(LATER, taskClosed, inList10)], done],
+      ["снова открыта", done, [closedBefore, event(LATER, taskReopened, inList10)], open],
+      [
+        "перенесена",
+        done,
+        [closedBefore, event(LATER, moved("new", "l11"), inList10)],
+        { ...done, shortId: "new", listId: 11 },
+      ],
+    ])("задача %s", async (_name, before, events, after) => {
+      let current = before;
+      const api = setup({
+        folders: async () => [FOLDERS[0]!],
+        tasks: async (listId) => (current.listId === listId ? [current] : []),
+        // Изменение происходит, когда задачи уже прочитаны, а лента ещё нет.
+        allEvents: async () => {
+          current = after;
+          return events;
+        },
+      });
+      const snapshot = await loadAll(api, NOW);
+      expect(findUndated(snapshot)).toEqual([]);
+      expect(snapshot.tasks).toEqual([after]);
+    });
+  });
+
+  test("если изменившийся список не удалось прочитать снова, он не загружен", async () => {
+    let reads = 0;
     const api = setup({
       folders: async () => [FOLDERS[0]!],
       tasks: async (listId) => {
-        const result = [task({ shortId: `t${listId}`, listId, closed })];
-        await step();
-        return result;
+        if (listId === 10 && ++reads === 2) {
+          throw unavailable();
+        }
+        return [task({ shortId: `t${listId}`, listId })];
       },
-      allEvents: async () => {
-        const result = closed ? [event(5, taskClosed, { task: "t10", listId: 10 })] : [];
-        await step();
-        return result;
-      },
+      allEvents: async () => [event(NOW, taskClosed, { task: "t10", listId: 10 })],
     });
-    const loading = loadAll(api, 777);
-    await Promise.resolve();
-    setTimeout(() => (closed = true), 2);
-    expect(findUndated(await loading)).toEqual([]);
+    expect((await loadAll(api, NOW)).failedLists).toEqual(["Ремонт"]);
   });
 });
 
