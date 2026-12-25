@@ -1,11 +1,10 @@
 import { readFileSync } from "node:fs";
 import { beforeEach, expect, test } from "vitest";
-import { createCache } from "../../src/loading/cache";
+import { createSession } from "../../src/loading/session";
 import { dayBounds } from "../../src/report/dayBounds";
 import { buildDayReport } from "../../src/report/dayReport";
 import { findUndated } from "../../src/report/undated";
-import { createApi } from "../../src/zenkit/api";
-import { createHttp } from "../../src/zenkit/http";
+import { createScheduler } from "../../src/zenkit/scheduler";
 
 /**
  * Работает с настоящей учётной записью Zenkit. Выводить можно только числа:
@@ -19,9 +18,11 @@ const UNDATED_SUBTASKS = 531;
 
 const count = { requests: 0, limited: 0 };
 
-// Клиент один на все проверки, как в портале: иначе он не учтёт запросы предыдущей проверки в лимите Zenkit.
-const http = createHttp({
+// Сессия одна на все проверки, как в портале: иначе она не учтёт запросы предыдущей проверки в лимите Zenkit.
+const { cache } = createSession({
   apiKey,
+  clock: Date.now,
+  scheduler: createScheduler(),
   fetch: async (input, init) => {
     count.requests++;
     await preflight(String(input), init);
@@ -31,9 +32,7 @@ const http = createHttp({
     }
     return response;
   },
-  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 });
-const cache = createCache(createApi(http), Date.now);
 
 beforeEach(() => {
   count.requests = 0;

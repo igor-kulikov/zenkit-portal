@@ -66,16 +66,18 @@ export function createReportView({ navigate, onRefresh, onRetry }: ReportViewOpt
 
   dateInput.addEventListener("keydown", () => (typing = true));
   dateInput.addEventListener("pointerdown", () => (typing = false));
+  // Набранная дата вне этих границ не дописана: например, год ещё не введён.
+  const inRange = () => dateInput.value >= MIN_DATE && dateInput.value <= dateInput.max;
   dateInput.addEventListener("change", () => {
     clearTimeout(typingTimer);
-    if (typing) {
-      typingTimer = setTimeout(openPicked, TYPING_PAUSE_MS);
-    } else {
+    if (!typing) {
       openPicked();
+    } else if (inRange()) {
+      typingTimer = setTimeout(openPicked, TYPING_PAUSE_MS);
     }
   });
   dateInput.addEventListener("blur", () => {
-    if (dateInput.value < MIN_DATE) {
+    if (!inRange()) {
       showInField(shownDate);
     }
   });
@@ -123,7 +125,8 @@ export function createReportView({ navigate, onRefresh, onRetry }: ReportViewOpt
       if (dateInput.max !== today) {
         dateInput.max = today;
       }
-      if (shownDate !== date || date === "") {
+      // Экран возвращают на страницу — в поле могла остаться дата, набранная перед уходом.
+      if (shownDate !== date || date === "" || !element.isConnected) {
         showInField(date);
       }
       content.replaceChildren(...contentOf(state));

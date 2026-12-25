@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { ZenkitError } from "../../src/zenkit/errors";
 import { createHttp } from "../../src/zenkit/http";
+import type { Http } from "../../src/zenkit/http";
+import { createScheduler } from "../../src/zenkit/scheduler";
 
 const KEY = "secret-key-123";
 const FOLDERS = "/users/me/workspacesWithLists";
@@ -183,21 +185,34 @@ test("одновременно выполняется не больше 6 зап
   expect(total).toBe(40);
 });
 
-test("за минуту отправляется не больше 100 запросов, остальные ждут и не теряются", async () => {
+test("клиенты с общей очередью вместе не превышают минутный лимит", async () => {
   vi.useFakeTimers();
   const fetch = vi.fn<typeof globalThis.fetch>(async () => json([]));
-  const http = createHttp({ apiKey: KEY, fetch, sleep: async () => undefined });
+  const scheduler = createScheduler();
+  const client = () => createHttp({ apiKey: KEY, fetch, sleep: async () => undefined, scheduler });
+  const requests = (http: Http) => Array.from({ length: 80 }, (_, i) => http.get(`/lists/${i}/elements`));
 
-  const all = Promise.all(Array.from({ length: 230 }, (_, i) => http.get(`/lists/${i}/elements`)));
+  const all = Promise.all([...requests(client()), ...requests(client())]);
   await vi.advanceTimersByTimeAsync(0);
-  expect(fetch).toHaveBeenCalledTimes(100);
-  await vi.advanceTimersByTimeAsync(60_000);
-  expect(fetch).toHaveBeenCalledTimes(100);
-  await vi.advanceTimersByTimeAsync(1_000);
-  expect(fetch).toHaveBeenCalledTimes(200);
+  expect(fetch).toHaveBeenCalledTimes(120);
   await vi.advanceTimersByTimeAsync(61_000);
-  expect(fetch).toHaveBeenCalledTimes(230);
-  await expect(all).resolves.toHaveLength(230);
+  await expect(all).resolves.toHaveLength(160);
+});
+
+test("signal прерывает запрос, который идёт, и не даёт отправить следующие", async () => {
+  const abort = new AbortController();
+  const fetch = vi.fn<typeof globalThis.fetch>(
+    (_url, init) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+      }),
+  );
+  const http = createHttp({ apiKey: KEY, fetch, sleep: async () => undefined, signal: abort.signal });
+  const running = failure(http.get(FOLDERS));
+  abort.abort();
+  expect((await running).reason).toBe("unavailable");
+  await failure(http.get(FOLDERS));
+  expect(fetch).toHaveBeenCalledOnce();
 });
 
 describe("checkKey", () => {

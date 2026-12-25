@@ -13,8 +13,14 @@ export interface Cache {
   clear(): void;
 }
 
+/** Через что загружать: у отчёта и у всей истории разный приоритет запросов. */
+export interface CacheApis {
+  readonly day: Api;
+  readonly history: Api;
+}
+
 /** Хранит полные данные в памяти 5 минут от начала загрузки. `clock` возвращает текущее время. */
-export function createCache(api: Api, clock: () => number): Cache {
+export function createCache(apis: CacheApis, clock: () => number): Cache {
   let recent: Snapshot | null = null;
   let full: Snapshot | null = null;
   let pending = new Map<number | "all", Promise<Snapshot>>();
@@ -57,16 +63,15 @@ export function createCache(api: Api, clock: () => number): Cache {
 
   return {
     async since(start) {
-      if (isFresh(full)) {
-        return full;
-      }
-      if (isFresh(recent) && recent.since !== null && recent.since <= start) {
-        return recent;
-      }
-      return load(start, () => loadSince(api, start, clock()));
+      const suitable = [full, recent]
+        .filter(isFresh)
+        .filter((snapshot) => snapshot.since === null || snapshot.since <= start)
+        // Вся история могла начать загружаться раньше, чем данные дня: показать её — вернуться назад.
+        .sort((a, b) => b.loadedAt - a.loadedAt);
+      return suitable[0] ?? load(start, () => loadSince(apis.day, start, clock()));
     },
     async all() {
-      return isFresh(full) ? full : load("all", () => loadAll(api, clock()));
+      return isFresh(full) ? full : load("all", () => loadAll(apis.history, clock()));
     },
     clear() {
       recent = null;

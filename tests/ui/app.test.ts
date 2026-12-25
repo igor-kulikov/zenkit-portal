@@ -323,6 +323,41 @@ describe("ключ", () => {
     expect(heading()).toBe("Ключ Zenkit");
   });
 
+  describe("другая вкладка", () => {
+    const changeElsewhere = (key: string | null) => {
+      if (key === null) {
+        localStorage.removeItem(STORAGE_NAME);
+      } else {
+        localStorage.setItem(STORAGE_NAME, key);
+      }
+      window.dispatchEvent(new StorageEvent("storage", { key: STORAGE_NAME }));
+    };
+
+    test("удалила ключ: данные исчезают, открыт экран ключа", async () => {
+      start();
+      await showsReport("25 декабря 2026, пятница");
+      changeElsewhere(null);
+      expect(heading()).toBe("Ключ Zenkit");
+      expect(root.textContent).not.toContain("Ключ сохранён");
+      expect(root.textContent).not.toContain("Подарок");
+    });
+
+    test("сохранила ключ: открыт запрошенный экран", async () => {
+      start("/?date=2026-12-24", null);
+      changeElsewhere(KEY);
+      await showsReport("24 декабря 2026, четверг");
+    });
+
+    test("записала то же самое или другую запись: ничего не меняется", async () => {
+      start();
+      await showsReport("25 декабря 2026, пятница");
+      changeElsewhere(KEY);
+      window.dispatchEvent(new StorageEvent("storage", { key: "zenkit-portal.request-times" }));
+      expect(root.textContent).toContain("Подарок");
+      expect(loads()).toBe(1);
+    });
+  });
+
   test("сохранённого ключа нет в HTML ни одного экрана", async () => {
     start();
     await showsReport("25 декабря 2026, пятница");
@@ -355,6 +390,22 @@ describe("наступил следующий день", () => {
     returnToScreen();
     await showsReport("24 декабря 2026, четверг");
     expect(root.querySelector("input")!.max).toBe("2026-12-26");
+  });
+
+  test("отчёт сменяется и тогда, когда окно всё время было на экране", async () => {
+    now = new Date(2026, 11, 26).getTime() - 100;
+    start();
+    await showsReport("25 декабря 2026, пятница");
+    now += 100;
+    await showsReport("26 декабря 2026, суббота");
+  });
+
+  test("день проверяется и при возврате фокуса в окно", async () => {
+    start();
+    await showsReport("25 декабря 2026, пятница");
+    now += DAY_MS;
+    window.dispatchEvent(new Event("focus"));
+    await showsReport("26 декабря 2026, суббота");
   });
 
   test("в тот же день возврат на экран ничего не загружает", async () => {

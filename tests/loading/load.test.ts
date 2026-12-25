@@ -1,6 +1,7 @@
 import { describe, expect, test, vi } from "vitest";
 import { loadAll, loadSince } from "../../src/loading/load";
 import type { HistoryEvent, Task, TaskList } from "../../src/report/model";
+import { findUndated } from "../../src/report/undated";
 import type { Api } from "../../src/zenkit/api";
 import { ZenkitError } from "../../src/zenkit/errors";
 import type { Folder } from "../../src/zenkit/parse";
@@ -82,6 +83,28 @@ describe("loadAll", () => {
     expect(snapshot.tasks.map((item) => item.listId)).toEqual([10, 11, 20]);
     expect(snapshot).toMatchObject({ failedLists: [], since: null, loadedAt: 777 });
     expect(api.eventsSince).not.toHaveBeenCalled();
+  });
+
+  test("задача, закрытая во время загрузки, не попадает в элементы без даты", async () => {
+    let closed = false;
+    const step = () => new Promise((resolve) => setTimeout(resolve, 5));
+    const api = setup({
+      folders: async () => [FOLDERS[0]!],
+      tasks: async (listId) => {
+        const result = [task({ shortId: `t${listId}`, listId, closed })];
+        await step();
+        return result;
+      },
+      allEvents: async () => {
+        const result = closed ? [event(5, taskClosed, { task: "t10", listId: 10 })] : [];
+        await step();
+        return result;
+      },
+    });
+    const loading = loadAll(api, 777);
+    await Promise.resolve();
+    setTimeout(() => (closed = true), 2);
+    expect(findUndated(await loading)).toEqual([]);
   });
 });
 

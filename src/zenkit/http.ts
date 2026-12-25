@@ -1,15 +1,9 @@
 import { ZenkitError } from "./errors";
+import { createScheduler } from "./scheduler";
+import type { Priority, Scheduler } from "./scheduler";
 
 const BASE_URL = "https://base.zenkit.com/api/v1";
 const KEY_CHECK_PATH = "/users/me";
-const MAX_PARALLEL_REQUESTS = 6;
-/**
- * Zenkit принимает около 250 запросов в минуту и считает в них проверочные запросы браузера (CORS),
- * то есть каждый запрос портала — за два. Отказ на проверочный запрос скрипт не отличит от обрыва связи,
- * поэтому портал не доводит до отказа, а ждёт сам. Секунда сверх минуты — запас на задержку сети.
- */
-const MAX_REQUESTS_PER_PERIOD = 100;
-const PERIOD_MS = 61_000;
 const TIMEOUT_MS = 30_000;
 const RETRY_DELAYS_MS = [1_000, 3_000];
 
@@ -30,6 +24,11 @@ export interface HttpOptions {
   readonly apiKey: string;
   readonly fetch: typeof globalThis.fetch;
   readonly sleep: (ms: number) => Promise<void>;
+  /** Общая очередь запросов; без неё у клиента будет своя. */
+  readonly scheduler?: Scheduler;
+  readonly priority?: Priority;
+  /** Прерывает запросы, которые уже идут, и отменяет ожидающие. */
+  readonly signal?: AbortSignal;
 }
 
 export interface Http {
@@ -38,20 +37,8 @@ export interface Http {
   checkKey(): Promise<void>;
 }
 
-export function createHttp({ apiKey, fetch, sleep }: HttpOptions): Http {
-  const parallel = createSemaphore(MAX_PARALLEL_REQUESTS);
-  const perPeriod = createSemaphore(MAX_REQUESTS_PER_PERIOD);
-
-  async function withLimits<T>(action: () => Promise<T>): Promise<T> {
-    await parallel.acquire();
-    try {
-      await perPeriod.acquire();
-      setTimeout(perPeriod.release, PERIOD_MS);
-      return await action();
-    } finally {
-      parallel.release();
-    }
-  }
+export function createHttp(options: HttpOptions): Http {
+  const { apiKey, fetch, sleep, scheduler = createScheduler(), priority = "screen", signal } = options;
 
   /** Одна попытка. `read` вызывается только для успешного ответа, тело остальных не читается. */
   async function attempt<T>(
@@ -61,7 +48,9 @@ export function createHttp({ apiKey, fetch, sleep }: HttpOptions): Http {
     read: (response: Response) => Promise<T>,
   ): Promise<{ status: number; value?: T }> {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+    const abort = () => controller.abort();
+    const timer = setTimeout(abort, TIMEOUT_MS);
+    signal?.addEventListener("abort", abort);
     try {
       const headers: Record<string, string> = { "Zenkit-API-Key": apiKey };
       if (body !== undefined) {
@@ -89,6 +78,7 @@ export function createHttp({ apiKey, fetch, sleep }: HttpOptions): Http {
         : new ZenkitError("unavailable", `Zenkit не ответил на ${method} ${path}`);
     } finally {
       clearTimeout(timer);
+      signal?.removeEventListener("abort", abort);
     }
   }
 
@@ -99,7 +89,11 @@ export function createHttp({ apiKey, fetch, sleep }: HttpOptions): Http {
     read: (response: Response) => Promise<T>,
   ): Promise<T> {
     for (let tries = 0; ; tries++) {
-      const { status, value } = await withLimits(() => attempt(method, path, body, read));
+      const { status, value } = await scheduler.run(
+        () => attempt(method, path, body, read),
+        priority,
+        signal,
+      );
       if (status >= 200 && status < 300) {
         return value as T;
       }
@@ -146,33 +140,4 @@ export function createHttp({ apiKey, fetch, sleep }: HttpOptions): Http {
 
 function discardBody(response: Response): void {
   response.body?.cancel().catch(() => undefined);
-}
-
-interface Semaphore {
-  acquire(): Promise<void>;
-  release(): void;
-}
-
-/** Выдаёт не больше `limit` мест одновременно; остальные ждут в порядке вызова. */
-function createSemaphore(limit: number): Semaphore {
-  const waiting: (() => void)[] = [];
-  let free = limit;
-  return {
-    async acquire() {
-      if (free > 0) {
-        free--;
-      } else {
-        await new Promise<void>((resolve) => waiting.push(resolve));
-      }
-    },
-    release() {
-      const next = waiting.shift();
-      if (next === undefined) {
-        free++;
-      } else {
-        // Место сразу переходит к ожидающему, поэтому `free` не меняется.
-        next();
-      }
-    },
-  };
 }

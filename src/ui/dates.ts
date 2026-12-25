@@ -1,8 +1,10 @@
 import { dayBounds } from "../report/dayBounds";
 
-const dayFormat = new Intl.DateTimeFormat("ru", { day: "numeric", month: "long", year: "numeric" });
-const weekdayFormat = new Intl.DateTimeFormat("ru", { weekday: "long" });
-const timeFormat = new Intl.DateTimeFormat("ru", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+/**
+ * Форматы создаются при каждом вызове: готовый объект запоминает часовой пояс, а пояс телефона
+ * может смениться, пока портал открыт.
+ */
+const format = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("ru", options);
 
 /** Дата `ГГГГ-ММ-ДД` в часовом поясе устройства. */
 export function dateOf(time: number): string {
@@ -14,10 +16,11 @@ export function dateOf(time: number): string {
 /** Например, «24 декабря 2026, четверг». */
 export function dayText(date: string): string {
   const start = dayBounds(date).start;
-  const parts = dayFormat.formatToParts(start);
+  const parts = format({ day: "numeric", month: "long", year: "numeric" }).formatToParts(start);
   const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((item) => item.type === type)?.value ?? "";
-  return `${part("day")} ${part("month")} ${part("year")}, ${weekdayFormat.format(start)}`;
+  return `${part("day")} ${part("month")} ${part("year")}, ${format({ weekday: "long" }).format(start)}`;
 }
 
 /** Местное время `ЧЧ:ММ`. */
-export const timeText = (time: number): string => timeFormat.format(time);
+export const timeText = (time: number): string =>
+  format({ hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(time);

@@ -32,10 +32,10 @@ export async function loadSince(api: Api, since: number, now: number): Promise<S
 export async function loadAll(api: Api, now: number): Promise<Snapshot> {
   const folders = await loadFolders(api);
   const lists = folders.flatMap((folder) => folder.lists);
-  const [feeds, entries] = await Promise.all([
-    loadFeeds(folders, (folder) => api.allEvents(folder.id)),
-    loadTasks(api, lists),
-  ]);
+  // Загрузка длится больше минуты. Если что-то закрыть за это время, при таком порядке задача ещё открыта,
+  // а событие уже есть, и сверка его отбросит. При обратном порядке задача попала бы в элементы без даты.
+  const entries = await loadTasks(api, lists);
+  const feeds = await loadFeeds(folders, (folder) => api.allEvents(folder.id));
   return snapshot({ lists, feeds, entries, since: null, now });
 }
 

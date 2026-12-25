@@ -1,14 +1,13 @@
-import { createCache } from "../loading/cache";
-import type { Cache } from "../loading/cache";
+import { createSession } from "../loading/session";
+import type { Session } from "../loading/session";
 import { dayBounds } from "../report/dayBounds";
 import { buildDayReport } from "../report/dayReport";
 import { findUndated } from "../report/undated";
-import { deleteKey, loadKey, saveKey } from "../storage/keyStore";
-import { createApi } from "../zenkit/api";
-import type { Api } from "../zenkit/api";
+import { deleteKey, loadKey, onKeyChange, saveKey } from "../storage/keyStore";
+import { requestLog } from "../storage/requestLog";
 import { ZenkitError } from "../zenkit/errors";
 import type { ZenkitErrorReason } from "../zenkit/errors";
-import { createHttp } from "../zenkit/http";
+import { createScheduler } from "../zenkit/scheduler";
 import { dateOf } from "./dates";
 import { errorText } from "./errorText";
 import { keyView } from "./keyView";
@@ -26,26 +25,21 @@ export interface AppOptions {
   readonly clock: () => number;
 }
 
-/** Всё, что относится к одному ключу. При смене или удалении ключа выбрасывается целиком. */
-interface Session {
-  readonly api: Api;
-  readonly cache: Cache;
-}
-
 export function startApp({ root, fetch, clock }: AppOptions): void {
-  const savedKey = loadKey();
-  let session = savedKey === null ? null : createSession(savedKey);
+  const scheduler = createScheduler(requestLog);
+  const sessionFor = (apiKey: string) => createSession({ apiKey, fetch, clock, scheduler });
+  const savedSession = () => {
+    const key = loadKey();
+    return key === null ? null : sessionFor(key);
+  };
+
+  let session = savedSession();
   let reportView: ReportView | null = null;
   /** Номер показанного экрана. По нему законченная загрузка узнаёт, что пользователь уже ушёл. */
   let screen = 0;
   /** Сегодняшняя дата, с которой показан экран отчёта; `null`, если открыт другой экран. */
   let reportToday: string | null = null;
-
-  function createSession(key: string): Session {
-    const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-    const api = createApi(createHttp({ apiKey: key, fetch, sleep }));
-    return { api, cache: createCache(api, clock) };
-  }
+  let midnightTimer: ReturnType<typeof setTimeout> | undefined;
 
   function navigate(route: ScreenRoute): void {
     const url = new URL(routeUrl(route), document.baseURI).href;
@@ -67,6 +61,7 @@ export function startApp({ root, fetch, clock }: AppOptions): void {
       void showUndated(session);
     } else {
       reportToday = today;
+      waitForMidnight();
       if (route.view === "bad-date") {
         renderReport({ status: "bad-date", problem: route.problem }, today);
       } else {
@@ -164,9 +159,9 @@ export function startApp({ root, fetch, clock }: AppOptions): void {
       return "Введите ключ";
     }
     const own = screen;
-    const candidate = createSession(key);
+    const candidate = sessionFor(key);
     try {
-      await candidate.api.checkKey();
+      await candidate.checkKey();
     } catch (error) {
       if (error instanceof ZenkitError) {
         return errorText(error.reason);
@@ -178,8 +173,7 @@ export function startApp({ root, fetch, clock }: AppOptions): void {
       return null;
     }
     saveKey(key);
-    forgetData();
-    session = candidate;
+    replaceSession(candidate);
     if (parseRoute(location.search, dateOf(clock())).view === "settings") {
       navigate({ view: "report", date: null });
     } else {
@@ -190,21 +184,42 @@ export function startApp({ root, fetch, clock }: AppOptions): void {
 
   function onDelete(): void {
     deleteKey();
-    forgetData();
-    session = null;
+    replaceSession(null);
     show();
   }
 
-  /** Убирает из памяти данные о задачах; прежний экран отчёта тоже их содержит. */
-  function forgetData(): void {
-    session?.cache.clear();
+  function replaceSession(next: Session | null): void {
+    session?.close();
+    session = next;
+    // Прежний экран отчёта содержит данные о задачах.
     reportView = null;
   }
 
+  /** Если наступил новый день, заново показывает отчёт: меняются «Сегодня» и ограничение поля даты. */
+  function checkDay(): void {
+    if (reportToday === null || document.visibilityState !== "visible") {
+      return;
+    }
+    if (reportToday === dateOf(clock())) {
+      waitForMidnight();
+    } else {
+      show();
+    }
+  }
+
+  function waitForMidnight(): void {
+    clearTimeout(midnightTimer);
+    const now = clock();
+    midnightTimer = setTimeout(checkDay, dayBounds(dateOf(now)).end - now);
+  }
+
   window.addEventListener("popstate", show);
-  document.addEventListener("visibilitychange", () => {
-    const newDay = reportToday !== null && reportToday !== dateOf(clock());
-    if (document.visibilityState === "visible" && newDay) {
+  // Таймер полуночи не срабатывает вовремя, если устройство спало, поэтому день проверяется и при возврате.
+  document.addEventListener("visibilitychange", checkDay);
+  window.addEventListener("focus", checkDay);
+  onKeyChange(() => {
+    if (loadKey() !== (session?.apiKey ?? null)) {
+      replaceSession(savedSession());
       show();
     }
   });

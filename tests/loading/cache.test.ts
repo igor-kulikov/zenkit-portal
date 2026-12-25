@@ -29,7 +29,7 @@ beforeEach(() => {
   };
 });
 
-const newCache = () => createCache(api, () => now);
+const newCache = () => createCache({ day: api, history: api }, () => now);
 /** Сколько раз начиналась загрузка. */
 const loads = () => api.checkKey.mock.calls.length;
 
@@ -79,6 +79,33 @@ describe("период", () => {
     expect(await cache.since(DAY)).toBe(all);
     expect(await cache.all()).toBe(all);
     expect(loads()).toBe(2);
+  });
+
+  test("вся история, загрузка которой началась раньше, не заменяет более свежие данные дня", async () => {
+    const cache = newCache();
+    let open = () => {};
+    gate = new Promise((resolve) => (open = resolve));
+    const all = cache.all();
+    gate = undefined;
+    now += MINUTE;
+    const day = await cache.since(DAY * 5);
+    open();
+    const history = await all;
+
+    expect(await cache.since(DAY * 5)).toBe(day);
+    expect(await cache.since(DAY * 6)).toBe(day);
+    expect(await cache.since(DAY * 4)).toBe(history);
+    expect(loads()).toBe(2);
+  });
+
+  test("для дня и для всей истории используются свои клиенты", async () => {
+    const history = { ...api, checkKey: vi.fn(async () => undefined) };
+    const cache = createCache({ day: api, history }, () => now);
+    await cache.since(DAY);
+    expect(history.checkKey).not.toHaveBeenCalled();
+    await cache.all();
+    expect(history.checkKey).toHaveBeenCalledOnce();
+    expect(loads()).toBe(1);
   });
 
   test("из двух одновременных загрузок остаётся та, что охватывает больший период", async () => {

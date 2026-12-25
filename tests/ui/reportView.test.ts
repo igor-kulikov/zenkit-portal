@@ -147,8 +147,26 @@ describe("выбор дня", () => {
       expect(options.navigate).toHaveBeenCalledOnce();
     });
 
-    test("недописанная дата заменяется прежней, когда поле теряет фокус", () => {
-      type("0202-12-24");
+    test("после возврата на экран в поле снова дата показанного отчёта", () => {
+      type("2026-01-24");
+      view.element.remove();
+      vi.advanceTimersByTime(700);
+      ready(empty);
+      expect(input().value).toBe(DATE);
+    });
+
+    test("дата позже сегодняшней ждёт, пока допишут год", () => {
+      type("2026-12-30");
+      vi.advanceTimersByTime(5_000);
+      expect(options.navigate).not.toHaveBeenCalled();
+      expect(input().value).toBe("2026-12-30");
+      type("2025-12-30");
+      vi.advanceTimersByTime(700);
+      expect(options.navigate.mock.calls).toEqual([[{ view: "report", date: "2025-12-30" }]]);
+    });
+
+    test.each(["0202-12-24", "2026-12-30", ""])("«%s» заменяется прежней датой, когда поле теряет фокус", (value) => {
+      type(value);
       input().dispatchEvent(new Event("blur"));
       expect(input().value).toBe(DATE);
     });

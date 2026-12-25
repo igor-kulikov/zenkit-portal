@@ -12,3 +12,13 @@ export function saveKey(key: string): void {
 export function deleteKey(): void {
   localStorage.removeItem(STORAGE_NAME);
 }
+
+/** Вызывает `listener`, когда ключ сохранили или удалили в другой вкладке. */
+export function onKeyChange(listener: () => void): void {
+  window.addEventListener("storage", (event) => {
+    // `null` означает, что хранилище очищено целиком.
+    if (event.key === STORAGE_NAME || event.key === null) {
+      listener();
+    }
+  });
+}
