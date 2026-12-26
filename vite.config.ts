@@ -1,5 +1,6 @@
 import { configDefaults, defineConfig } from "vitest/config";
 import { cspPlugin } from "./build/cspPlugin.ts";
+import { pwaPlugin } from "./build/pwaPlugin.ts";
 
 // Правила отчёта зависят от часового пояса, поэтому в тестах он фиксирован.
 if (process.env.VITEST) {
@@ -8,7 +9,7 @@ if (process.env.VITEST) {
 
 export default defineConfig({
   base: "./",
-  plugins: [cspPlugin()],
+  plugins: [cspPlugin(), pwaPlugin()],
   test: {
     environment: "jsdom",
     include: ["tests/**/*.test.ts"],
