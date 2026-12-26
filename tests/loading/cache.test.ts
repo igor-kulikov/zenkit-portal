@@ -168,6 +168,18 @@ describe("загрузка с запасом", () => {
     expect(loads()).toBe(1);
   });
 
+  test("загрузку за намного более раннюю дату день не ждёт: она может длиться дольше минуты", async () => {
+    const cache = newCache();
+    let open = () => {};
+    gate = new Promise((resolve) => (open = resolve));
+    const old = cache.since(DAY);
+    gate = undefined;
+    expect((await cache.since(DAY * 9)).since).toBe(DAY * 9);
+    open();
+    await old;
+    expect(loads()).toBe(2);
+  });
+
   test("загрузку всей истории день не ждёт: она длится больше минуты", async () => {
     const cache = newCache();
     await Promise.all([cache.all(), cache.since(DAY * 5)]);

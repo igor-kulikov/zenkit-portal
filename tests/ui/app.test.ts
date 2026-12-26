@@ -430,6 +430,35 @@ describe("наступил следующий день", () => {
     expect(root.querySelector("input")!.max).toBe("2026-12-27");
   });
 
+  test("отчёт за сегодняшнюю дату из адреса загружается заново: когда он загрузился, день ещё не кончился", async () => {
+    start("/?date=2026-12-25");
+    await showsReport("25 декабря 2026, пятница");
+    now += DAY_MS;
+    returnToScreen();
+    await vi.waitFor(() => expect(loads()).toBe(2));
+    await showsReport("25 декабря 2026, пятница");
+    expect(address()).toBe("/?date=2026-12-25");
+    expect(isDisabled(root, "Следующий день")).toBe(false);
+  });
+
+  test.each([
+    ["America/New_York", "дата та же"],
+    ["Asia/Vladivostok", "уже следующая дата"],
+  ])("после смены часового пояса на %s отчёт строится заново (%s)", async (zone) => {
+    start("/?date=2026-12-24");
+    await showsReport("24 декабря 2026, четверг");
+    expect(outline(root)).toContain("- ✓ Кофе 11:00");
+    process.env.TZ = zone;
+    try {
+      const coffee = new Date(Date.UTC(2026, 11, 24, 10)).toTimeString().slice(0, 5);
+      returnToScreen();
+      await vi.waitFor(() => expect(outline(root)).toContain(`- ✓ Кофе ${coffee}`));
+      expect(heading()).toBe("24 декабря 2026, четверг");
+    } finally {
+      process.env.TZ = "Europe/Berlin";
+    }
+  });
+
   test("дата в адресе, которая была будущей, открывает отчёт, когда наступит", async () => {
     start("/?date=2026-12-26");
     await shows("Нельзя выбрать будущую дату");

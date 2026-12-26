@@ -114,11 +114,51 @@ describe("loadAll", () => {
           current = after;
           return events;
         },
+        eventsSince: async (_folderId, since) => events.filter((item) => item.at >= since),
       });
       const snapshot = await loadAll(api, NOW);
       expect(findUndated(snapshot)).toEqual([]);
       expect(snapshot.tasks).toEqual([after]);
     });
+
+    test("задачи закрываются и тогда, когда лента и изменившийся список уже читаются", async () => {
+      const closed = ["a", "b", "c"].map((name, index) =>
+        event(LATER + index, taskClosed, { task: name, listId: name === "c" ? 11 : 10 }),
+      );
+      // Сколько задач закрыто к этому моменту; событие видно в ленте сразу после закрытия.
+      let count = 0;
+      const read = (listId: number) =>
+        ["a", "b", "c"]
+          .map((shortId, index) => task({ shortId, listId: shortId === "c" ? 11 : 10, closed: index < count }))
+          .filter((item) => item.listId === listId);
+      const api = setup({
+        folders: async () => [FOLDERS[0]!],
+        tasks: vi.fn(async (listId: number) => read(listId)),
+        allEvents: async () => {
+          // Задача «b» закрыта, когда первая страница ленты уже прочитана.
+          count = 2;
+          return closed.slice(0, 1);
+        },
+        eventsSince: vi.fn(async (_folderId: number, since: number) => {
+          expect(since).toBeLessThanOrEqual(NOW);
+          const events = closed.slice(0, count);
+          count = 3;
+          return events;
+        }),
+      });
+      const snapshot = await loadAll(api, NOW);
+      expect(findUndated(snapshot)).toEqual([]);
+      expect(snapshot.events.map((item) => item.id)).toEqual(closed.map((item) => item.id));
+      expect(snapshot.tasks.filter((item) => item.closed)).toHaveLength(3);
+    });
+  });
+
+  test("если новые события папки не загрузились, её списки не загружены", async () => {
+    const api = setup({
+      allEvents: async (folderId) => (folderId === 1 ? [event(NOW, taskClosed, { task: "t10", listId: 10 })] : []),
+      eventsSince: failFor([1], async () => []),
+    });
+    expect((await loadAll(api, NOW)).failedLists).toEqual(["Покупки", "Ремонт"]);
   });
 
   test("если изменившийся список не удалось прочитать снова, он не загружен", async () => {
@@ -132,6 +172,7 @@ describe("loadAll", () => {
         return [task({ shortId: `t${listId}`, listId })];
       },
       allEvents: async () => [event(NOW, taskClosed, { task: "t10", listId: 10 })],
+      eventsSince: async () => [],
     });
     expect((await loadAll(api, NOW)).failedLists).toEqual(["Ремонт"]);
   });

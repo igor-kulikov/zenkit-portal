@@ -4,6 +4,12 @@ import type { Snapshot } from "./load";
 
 const MAX_AGE_MS = 5 * 60_000;
 
+/**
+ * На сколько раньше нужного дня может начинаться загрузка, которую день ждёт вместо своей. Загрузка
+ * за несколько лет или всей истории длится до нескольких минут, и своя закончится раньше.
+ */
+const MAX_EXTRA_MS = 14 * 86_400_000;
+
 export interface Cache {
   /**
    * Данные для дня, который начинается в `start`: события с этого момента или более раннего.
@@ -71,8 +77,10 @@ export function createCache(apis: CacheApis, clock: () => number): Cache {
         .filter((snapshot) => snapshot.since === null || snapshot.since <= start)
         // Вся история могла начать загружаться раньше, чем данные дня: показать её — вернуться назад.
         .sort((a, b) => b.loadedAt - a.loadedAt);
-      // Из загрузок, которые уже идут, — начатая последней. Вся история не подходит: она длится больше минуты.
-      const running = [...pending].findLast(([from]) => from !== "all" && from <= start)?.[1];
+      // Из загрузок, которые уже идут и охватывают этот день, — начатая последней.
+      const running = [...pending].findLast(
+        ([from]) => from !== "all" && from <= start && start - from <= MAX_EXTRA_MS,
+      )?.[1];
       return suitable[0] ?? running ?? load(loadFrom, () => loadSince(apis.day, loadFrom, clock()));
     },
     async all() {

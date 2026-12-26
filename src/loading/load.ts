@@ -36,26 +36,37 @@ export async function loadAll(api: Api, now: number): Promise<Snapshot> {
   const folders = await loadFolders(api);
   const lists = folders.flatMap((folder) => folder.lists);
   // Загрузка длится больше минуты, и за это время что-то могут закрыть, открыть, переименовать или перенести.
-  // Ленты читаются после задач, поэтому такие события в них есть, а задачи этих списков читаются ещё раз:
-  // иначе задача и её история разошлись бы и закрытая задача выглядела бы закрытой без даты.
-  const entries = await loadTasks(api, lists);
-  const feeds = await loadFeeds(folders, (folder) => api.allEvents(folder.id));
-  const changed = touchedLists(
+  // Задача и её история не должны разойтись, иначе закрытая задача выглядела бы закрытой без даты. Поэтому
+  // события всегда читаются после задач, а задачи списков, в которых нашлись новые события, — ещё раз,
+  // и так, пока новых событий не останется.
+  let entries = await loadTasks(api, lists);
+  let feeds = await loadFeeds(folders, (folder) => api.allEvents(folder.id));
+  const since = now - CLOCK_DIFFERENCE_MS;
+  let changed = touchedLists(
     lists,
-    feeds.events.filter((event) => event.at >= now - CLOCK_DIFFERENCE_MS),
+    feeds.events.filter((event) => event.at >= since),
   );
-  const updated = await loadTasks(api, changed);
-  const ids = new Set(changed.map((list) => list.id));
-  return snapshot({
-    lists,
-    feeds,
-    entries: {
-      tasks: [...entries.tasks.filter((task) => !ids.has(task.listId)), ...updated.tasks],
-      failed: [...entries.failed.filter((list) => !ids.has(list.id)), ...updated.failed],
-    },
-    since: null,
-    now,
-  });
+  while (changed.length > 0) {
+    entries = replaceTasks(entries, changed, await loadTasks(api, changed));
+    const recent = await loadFeeds(folders, (folder) => api.eventsSince(folder.id, since));
+    const known = new Set(feeds.events.map((event) => event.id));
+    const added = recent.events.filter((event) => !known.has(event.id));
+    feeds = {
+      events: [...feeds.events, ...added],
+      failed: [...new Set([...feeds.failed, ...recent.failed])],
+    };
+    changed = touchedLists(lists, added);
+  }
+  return snapshot({ lists, feeds, entries, since: null, now });
+}
+
+/** Заменяет задачи списков `lists` на прочитанные заново. */
+function replaceTasks(entries: Entries, lists: readonly TaskList[], updated: Entries): Entries {
+  const ids = new Set(lists.map((list) => list.id));
+  return {
+    tasks: [...entries.tasks.filter((task) => !ids.has(task.listId)), ...updated.tasks],
+    failed: [...entries.failed.filter((list) => !ids.has(list.id)), ...updated.failed],
+  };
 }
 
 interface Feeds {

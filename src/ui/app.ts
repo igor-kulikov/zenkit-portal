@@ -43,8 +43,11 @@ export function startApp({ root, fetch, clock }: AppOptions): void {
   let reportView: ReportView | null = null;
   /** Номер показанного экрана. По нему законченная загрузка узнаёт, что пользователь уже ушёл. */
   let screen = 0;
-  /** Сегодняшняя дата, с которой показан экран отчёта; `null`, если открыт другой экран. */
-  let reportToday: string | null = null;
+  /**
+   * Сегодняшняя дата, с которой показан экран отчёта, и начало этого дня; `null`, если открыт другой экран.
+   * По началу дня видно, что сменился часовой пояс.
+   */
+  let reportToday: { readonly date: string; readonly start: number } | null = null;
   let midnightTimer: ReturnType<typeof setTimeout> | undefined;
 
   function navigate(route: ScreenRoute): void {
@@ -66,7 +69,7 @@ export function startApp({ root, fetch, clock }: AppOptions): void {
     } else if (route.view === "undated") {
       void showUndated(session);
     } else {
-      reportToday = today;
+      reportToday = { date: today, start: dayBounds(today).start };
       waitForMidnight();
       if (route.view === "bad-date") {
         renderReport({ status: "bad-date", problem: route.problem });
@@ -202,19 +205,21 @@ export function startApp({ root, fetch, clock }: AppOptions): void {
     reportView = null;
   }
 
-  /** Если наступил новый день, показывает отчёт за него или сдвигает ограничение поля даты. */
+  /** Если наступил новый день или сменился часовой пояс, обновляет экран отчёта. */
   function checkDay(): void {
     if (reportToday === null || document.visibilityState !== "visible") {
       return;
     }
     const today = dateOf(clock());
-    const shown = parseRoute(location.search, reportToday);
-    if (today !== reportToday && !(shown.view === "report" && shown.date !== null)) {
+    const zoneChanged = dayBounds(reportToday.date).start !== reportToday.start;
+    const shown = parseRoute(location.search, reportToday.date);
+    // Отчёт за день, который кончился ещё до загрузки, от смены дня не зависит, загружать его заново незачем.
+    const isPast = shown.view === "report" && shown.date !== null && shown.date < reportToday.date;
+    if (zoneChanged || (today !== reportToday.date && !isPast)) {
       show();
       return;
     }
-    // Отчёт за дату из адреса от смены дня не зависит, загружать его заново незачем.
-    reportToday = today;
+    reportToday = { date: today, start: dayBounds(today).start };
     reportView?.setToday(today);
     waitForMidnight();
   }
