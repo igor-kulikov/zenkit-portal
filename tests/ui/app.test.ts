@@ -441,6 +441,17 @@ describe("наступил следующий день", () => {
     expect(isDisabled(root, "Следующий день")).toBe(false);
   });
 
+  test("данные, загруженные перед самой полуночью, после неё загружаются заново", async () => {
+    now = new Date(2026, 11, 26).getTime() - 3 * 60_000;
+    start("/?date=2026-12-25");
+    await showsReport("25 декабря 2026, пятница");
+    now += 3 * 60_000;
+    returnToScreen();
+    await shows("Данные получены в 00:00");
+    expect(heading()).toBe("25 декабря 2026, пятница");
+    expect(loads()).toBe(2);
+  });
+
   test.each([
     ["America/New_York", "дата та же"],
     ["Asia/Vladivostok", "уже следующая дата"],

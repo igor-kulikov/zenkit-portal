@@ -32,7 +32,7 @@ test("после закрытия идущие запросы прерваны, 
   expect(fetch).toHaveBeenCalledTimes(6);
 });
 
-test("отчёт загружается с приоритетом экрана, вся история — с приоритетом истории", async () => {
+test("отчёт загружается с приоритетом экрана, давняя дата и вся история — с приоритетом истории", async () => {
   const scheduler = createScheduler();
   const priorities = new Set<Priority>();
   const session = createSession({
@@ -48,6 +48,9 @@ test("отчёт загружается с приоритетом экрана, 
   });
   await session.cache.since(FAKE_NOW);
   expect([...priorities]).toEqual(["screen"]);
+  priorities.clear();
+  await session.cache.since(FAKE_NOW - 400 * 86_400_000);
+  expect([...priorities]).toEqual(["history"]);
   priorities.clear();
   await session.cache.all();
   expect([...priorities]).toEqual(["history"]);

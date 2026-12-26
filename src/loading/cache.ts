@@ -4,11 +4,11 @@ import type { Snapshot } from "./load";
 
 const MAX_AGE_MS = 5 * 60_000;
 
-/**
- * На сколько раньше нужного дня может начинаться загрузка, которую день ждёт вместо своей. Загрузка
- * за несколько лет или всей истории длится до нескольких минут, и своя закончится раньше.
- */
-const MAX_EXTRA_MS = 14 * 86_400_000;
+/** Загрузка за больший период считается долгой: она может не уложиться в минутный лимит запросов Zenkit. */
+const LONG_PERIOD_MS = 31 * 86_400_000;
+
+/** С какого момента загружена вся история. */
+const ALL = -Infinity;
 
 export interface Cache {
   /**
@@ -22,74 +22,77 @@ export interface Cache {
   clear(): void;
 }
 
-/** Через что загружать: у отчёта и у всей истории разный приоритет запросов. */
+/** Через что загружать: `history` — для всей истории и других долгих загрузок, у него ниже приоритет. */
 export interface CacheApis {
   readonly day: Api;
   readonly history: Api;
 }
 
+interface Loading {
+  readonly from: number;
+  readonly startedAt: number;
+  readonly promise: Promise<Snapshot>;
+}
+
 /** Хранит полные данные в памяти 5 минут от начала загрузки. `clock` возвращает текущее время. */
 export function createCache(apis: CacheApis, clock: () => number): Cache {
-  let recent: Snapshot | null = null;
-  let full: Snapshot | null = null;
-  let pending = new Map<number | "all", Promise<Snapshot>>();
+  let snapshots: Snapshot[] = [];
+  let running: Loading[] = [];
 
-  const isFresh = (snapshot: Snapshot | null): snapshot is Snapshot => {
-    const age = snapshot === null ? Infinity : clock() - snapshot.loadedAt;
+  const isFresh = (loadedAt: number): boolean => {
+    const age = clock() - loadedAt;
     return age >= 0 && age < MAX_AGE_MS;
   };
+  /** В данных, загруженных до полуночи, может не быть последних закрытий кончившегося дня. */
+  const isFreshToday = (loadedAt: number): boolean =>
+    isFresh(loadedAt) && loadedAt >= new Date(clock()).setHours(0, 0, 0, 0);
+  const isLong = (from: number): boolean => clock() - from > LONG_PERIOD_MS;
+  const periodStart = (snapshot: Snapshot): number => snapshot.since ?? ALL;
 
-  function store(snapshot: Snapshot): void {
-    if (snapshot.failedLists.length > 0) {
-      return;
-    }
-    if (snapshot.since === null) {
-      full = snapshot;
-    } else if (!isFresh(recent) || recent.since === null || snapshot.since <= recent.since) {
-      // Иначе в кэше уже лежат данные за больший период: их загрузка началась одновременно с этой.
-      recent = snapshot;
-    }
-  }
-
-  function load(key: number | "all", start: () => Promise<Snapshot>): Promise<Snapshot> {
-    const running = pending.get(key);
-    if (running !== undefined) {
-      return running;
-    }
-    // `clear()` заменяет `pending`, и по этому признаку устаревшая загрузка узнаёт, что её не ждут.
-    const own = pending;
-    const promise = start()
+  function load(from: number): Promise<Snapshot> {
+    const startedAt = clock();
+    const api = isLong(from) ? apis.history : apis.day;
+    // `clear()` заменяет `running`, и по этому признаку устаревшая загрузка узнаёт, что её не ждут.
+    const own = running;
+    const promise = (from === ALL ? loadAll(api, startedAt) : loadSince(api, from, startedAt))
       .then((snapshot) => {
-        if (own === pending) {
-          store(snapshot);
+        if (own === running && snapshot.failedLists.length === 0) {
+          snapshots = [...snapshots.filter((other) => isFresh(other.loadedAt)), snapshot];
         }
         return snapshot;
       })
-      .finally(() => own.delete(key));
-    own.set(key, promise);
+      .finally(() => {
+        own.splice(own.indexOf(loading), 1);
+      });
+    const loading: Loading = { from, startedAt, promise };
+    own.push(loading);
     return promise;
   }
 
   return {
     async since(start, loadFrom = start) {
-      const suitable = [full, recent]
-        .filter(isFresh)
-        .filter((snapshot) => snapshot.since === null || snapshot.since <= start)
-        // Вся история могла начать загружаться раньше, чем данные дня: показать её — вернуться назад.
+      const suitable = snapshots
+        .filter((snapshot) => periodStart(snapshot) <= start && isFreshToday(snapshot.loadedAt))
+        // Более ранняя, но долгая загрузка могла закончиться позже: показать её — вернуться назад.
+        .toReversed()
         .sort((a, b) => b.loadedAt - a.loadedAt);
-      // Из загрузок, которые уже идут и охватывают этот день, — начатая последней.
-      const running = [...pending].findLast(
-        ([from]) => from !== "all" && from <= start && start - from <= MAX_EXTRA_MS,
-      )?.[1];
-      return suitable[0] ?? running ?? load(loadFrom, () => loadSince(apis.day, loadFrom, clock()));
+      const awaited = running.findLast(
+        ({ from, startedAt }) =>
+          from <= start &&
+          isFreshToday(startedAt) &&
+          // Короткая загрузка закончится раньше долгой, а две долгие вместе — позже, чем одна.
+          (!isLong(from) || isLong(loadFrom)),
+      );
+      return suitable[0] ?? awaited?.promise ?? load(loadFrom);
     },
     async all() {
-      return isFresh(full) ? full : load("all", () => loadAll(apis.history, clock()));
+      const loaded = snapshots.findLast((snapshot) => snapshot.since === null && isFresh(snapshot.loadedAt));
+      const awaited = running.find(({ from, startedAt }) => from === ALL && isFresh(startedAt));
+      return loaded ?? awaited?.promise ?? load(ALL);
     },
     clear() {
-      recent = null;
-      full = null;
-      pending = new Map();
+      snapshots = [];
+      running = [];
     },
   };
 }

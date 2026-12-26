@@ -4,7 +4,9 @@ import type { Api } from "../../src/zenkit/api";
 import { ZenkitError } from "../../src/zenkit/errors";
 
 const MINUTE = 60_000;
-const DAY = 1_000_000_000;
+const DAY = 86_400_000;
+/** Дата больше чем за месяц до `now`: её загрузка считается долгой. */
+const OLD = -400 * DAY;
 
 let now: number;
 /** Если задано, загрузка перечня папок ждёт завершения этого обещания. */
@@ -57,6 +59,32 @@ describe("срок", () => {
     now -= 1;
     await cache.since(DAY);
     expect(loads()).toBe(2);
+  });
+});
+
+describe("полночь", () => {
+  /** 11 января 1970 года, 23:57 в Берлине. */
+  const BEFORE_MIDNIGHT = DAY * 10 + 23 * 60 * MINUTE - 3 * MINUTE;
+
+  test("данные, загруженные до полуночи, после неё не подходят: последних закрытий в них нет", async () => {
+    now = BEFORE_MIDNIGHT;
+    const cache = newCache();
+    const day = await cache.since(DAY * 9);
+    const all = await cache.all();
+    now += 3 * MINUTE - 1;
+    expect([day, all]).toContain(await cache.since(DAY * 9));
+    now += 1;
+    expect((await cache.since(DAY * 9)).loadedAt).toBe(now);
+  });
+
+  test("загрузку, начатую до полуночи, после неё не ждут", async () => {
+    now = BEFORE_MIDNIGHT;
+    const cache = newCache();
+    const before = cache.since(DAY * 9);
+    now += 3 * MINUTE;
+    const [, after] = await Promise.all([before, cache.since(DAY * 9)]);
+    expect(after.loadedAt).toBe(now);
+    expect(await cache.since(DAY * 9)).toBe(after);
   });
 });
 
@@ -168,16 +196,57 @@ describe("загрузка с запасом", () => {
     expect(loads()).toBe(1);
   });
 
-  test("загрузку за намного более раннюю дату день не ждёт: она может длиться дольше минуты", async () => {
+  test("долгую загрузку за давнюю дату недавний день не ждёт, и она не заменяет более свежие данные", async () => {
     const cache = newCache();
     let open = () => {};
     gate = new Promise((resolve) => (open = resolve));
-    const old = cache.since(DAY);
+    const old = cache.since(OLD);
     gate = undefined;
-    expect((await cache.since(DAY * 9)).since).toBe(DAY * 9);
+    now += MINUTE;
+    const recent = await cache.since(DAY * 9);
+    expect(recent.since).toBe(DAY * 9);
     open();
-    await old;
+    const oldData = await old;
+    expect(await cache.since(DAY * 9)).toBe(recent);
+    expect(await cache.since(DAY * 8)).toBe(oldData);
     expect(loads()).toBe(2);
+  });
+
+  test("более свежие данные сохраняются и тогда, когда долгая загрузка закончилась раньше", async () => {
+    const cache = newCache();
+    let openOld = () => {};
+    let openRecent = () => {};
+    gate = new Promise((resolve) => (openOld = resolve));
+    const old = cache.since(OLD);
+    gate = new Promise((resolve) => (openRecent = resolve));
+    now += MINUTE;
+    const loading = cache.since(DAY * 9);
+    openOld();
+    await old;
+    openRecent();
+    const recent = await loading;
+    expect(await cache.since(DAY * 9)).toBe(recent);
+    expect(loads()).toBe(2);
+  });
+
+  test("давняя дата ждёт идущую долгую загрузку, в том числе всей истории", async () => {
+    const cache = newCache();
+    const [a, b] = await Promise.all([cache.since(OLD), cache.since(OLD + 100 * DAY)]);
+    expect(b).toBe(a);
+    cache.clear();
+    const [all, day] = await Promise.all([cache.all(), cache.since(OLD)]);
+    expect(day).toBe(all);
+    expect(loads()).toBe(2);
+  });
+
+  test("долгие загрузки идут через клиент истории", async () => {
+    const history = { ...api, checkKey: vi.fn(async () => undefined) };
+    const cache = createCache({ day: api, history }, () => now);
+    await cache.since(DAY * 9, DAY * 2);
+    expect(history.checkKey).not.toHaveBeenCalled();
+    await cache.since(OLD);
+    expect(history.checkKey).toHaveBeenCalledOnce();
+    expect(loads()).toBe(1);
   });
 
   test("загрузку всей истории день не ждёт: она длится больше минуты", async () => {

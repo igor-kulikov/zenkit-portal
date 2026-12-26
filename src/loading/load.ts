@@ -7,6 +7,9 @@ import type { Folder } from "../zenkit/parse";
 /** На сколько часы устройства могут спешить относительно часов Zenkit. */
 const CLOCK_DIFFERENCE_MS = 5 * 60_000;
 
+/** Сколько раз перечитывать изменившиеся списки: из-за лимита запросов каждый раз может занять до минуты. */
+const MAX_REREADS = 3;
+
 /** Данные, полученные из Zenkit за одну загрузку. */
 export interface Snapshot {
   /** Все списки To Do, в том числе незагруженные. */
@@ -38,7 +41,7 @@ export async function loadAll(api: Api, now: number): Promise<Snapshot> {
   // Загрузка длится больше минуты, и за это время что-то могут закрыть, открыть, переименовать или перенести.
   // Задача и её история не должны разойтись, иначе закрытая задача выглядела бы закрытой без даты. Поэтому
   // события всегда читаются после задач, а задачи списков, в которых нашлись новые события, — ещё раз,
-  // и так, пока новых событий не останется.
+  // и так, пока новых событий не останется. Список, который меняют без остановки, считается незагруженным.
   let entries = await loadTasks(api, lists);
   let feeds = await loadFeeds(folders, (folder) => api.allEvents(folder.id));
   const since = now - CLOCK_DIFFERENCE_MS;
@@ -46,7 +49,7 @@ export async function loadAll(api: Api, now: number): Promise<Snapshot> {
     lists,
     feeds.events.filter((event) => event.at >= since),
   );
-  while (changed.length > 0) {
+  for (let reads = 0; changed.length > 0 && reads < MAX_REREADS; reads++) {
     entries = replaceTasks(entries, changed, await loadTasks(api, changed));
     const recent = await loadFeeds(folders, (folder) => api.eventsSince(folder.id, since));
     const known = new Set(feeds.events.map((event) => event.id));
@@ -57,6 +60,7 @@ export async function loadAll(api: Api, now: number): Promise<Snapshot> {
     };
     changed = touchedLists(lists, added);
   }
+  entries = { tasks: entries.tasks, failed: [...entries.failed, ...changed] };
   return snapshot({ lists, feeds, entries, since: null, now });
 }
 

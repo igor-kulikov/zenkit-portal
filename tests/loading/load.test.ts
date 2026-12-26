@@ -153,6 +153,16 @@ describe("loadAll", () => {
     });
   });
 
+  test("список, который меняют без остановки, не загружен, но загрузка заканчивается", async () => {
+    let id = NOW;
+    const change = async (folderId: number) =>
+      folderId === 1 ? [event(id++, taskClosed, { task: "t10", listId: 10 })] : [];
+    const eventsSince = vi.fn(change);
+    const snapshot = await loadAll(setup({ allEvents: change, eventsSince }), NOW);
+    expect(snapshot.failedLists).toEqual(["Ремонт"]);
+    expect(eventsSince).toHaveBeenCalledTimes(3 * FOLDERS.length);
+  });
+
   test("если новые события папки не загрузились, её списки не загружены", async () => {
     const api = setup({
       allEvents: async (folderId) => (folderId === 1 ? [event(NOW, taskClosed, { task: "t10", listId: 10 })] : []),
