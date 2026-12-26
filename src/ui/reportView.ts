@@ -5,6 +5,7 @@ import { dayText, timeText } from "./dates";
 import { alertBox, button, el, loadingBox, nameList, screenLink } from "./dom";
 import type { Navigate } from "./dom";
 import { errorText } from "./errorText";
+import { subtasksText, tasksText } from "./plurals";
 import type { BadDate } from "./route";
 
 export type ReportState =
@@ -162,14 +163,19 @@ export function createReportView({ navigate, onRefresh, onRetry }: ReportViewOpt
 
 function reportContent(report: DayReport, onRefresh: () => void): Node[] {
   const incomplete = report.failedLists.length > 0;
-  const nodes: Node[] = [
+  const nodes: Node[] = [];
+  if (report.lists.length > 0) {
+    const total = `Закрыто: ${tasksText(report.closedTaskCount)} и ${subtasksText(report.closedSubtaskCount)}`;
+    nodes.push(el("p", { className: "total" }, total));
+  }
+  nodes.push(
     el(
       "div",
       { className: "data-time" },
       el("span", {}, `Данные получены в ${timeText(report.loadedAt)}`),
       button("Обновить", onRefresh),
     ),
-  ];
+  );
   if (incomplete) {
     nodes.push(
       alertBox(el("p", {}, "Отчёт неполный. Не загружены списки:"), nameList(report.failedLists)),

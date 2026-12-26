@@ -239,6 +239,36 @@ describe("отчёт", () => {
     expect(options.onRefresh).toHaveBeenCalledOnce();
   });
 
+  test.each([
+    [3, 5, "Закрыто: 3 задачи и 5 подзадач"],
+    [3, 0, "Закрыто: 3 задачи и 0 подзадач"],
+    [0, 1, "Закрыто: 0 задач и 1 подзадача"],
+  ])("количество: %i и %i", (closedTaskCount, closedSubtaskCount, total) => {
+    ready({ ...full, closedTaskCount, closedSubtaskCount });
+    expect(view.element.querySelector("h1 + .total")?.textContent).toBe(total);
+  });
+
+  test("количество видно и в неполном отчёте", () => {
+    ready({ ...full, failedLists: ["Дача"] });
+    expect(text()).toContain("Закрыто: 1 задача и 3 подзадачи");
+  });
+
+  test("количества нет при загрузке, ошибке, неверной дате и пустом дне", () => {
+    const states: ReportState[] = [
+      { status: "loading", date: DATE },
+      { status: "error", date: DATE, reason: "unavailable" },
+      { status: "bad-date", problem: "invalid" },
+      { status: "ready", date: DATE, report: empty },
+      { status: "ready", date: DATE, report: { ...empty, failedLists: ["Дача"] } },
+    ];
+    for (const state of states) {
+      ready(full);
+      expect(text()).toContain("Закрыто:");
+      render(state);
+      expect(text()).not.toContain("Закрыто:");
+    }
+  });
+
   test("списки, задачи и подзадачи; задача-заголовок приглушена и без времени", () => {
     ready(full);
     expect(outline(view.element)).toEqual([
