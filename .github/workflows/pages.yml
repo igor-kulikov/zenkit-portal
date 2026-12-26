@@ -1,4 +1,5 @@
-# Публикует портал на GitHub Pages. Запуск только вручную: Actions → «Публикация портала» → Run workflow.
+# Публикует портал на GitHub Pages: https://igor-kulikov.github.io/zenkit-portal/
+# Запуск только вручную: Actions → «Публикация портала» → Run workflow.
 name: Публикация портала
 
 on:
