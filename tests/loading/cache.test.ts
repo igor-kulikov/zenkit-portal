@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { createCache } from "../../src/loading/cache";
+import type { Cache } from "../../src/loading/cache";
 import type { Api } from "../../src/zenkit/api";
 import { ZenkitError } from "../../src/zenkit/errors";
+import type { Priority } from "../../src/zenkit/scheduler";
 
 const MINUTE = 60_000;
 const DAY = 86_400_000;
@@ -31,7 +33,18 @@ beforeEach(() => {
   };
 });
 
-const newCache = () => createCache(() => ({ day: api, history: api }), () => now);
+/** Приоритет и сигнал каждой начатой загрузки. */
+let started: { priority: Priority; signal: AbortSignal }[];
+const newCache = () => {
+  started = [];
+  return createCache(
+    (priority, signal) => {
+      started.push({ priority, signal });
+      return api;
+    },
+    () => now,
+  );
+};
 /** Сколько раз начиналась загрузка. */
 const loads = () => api.checkKey.mock.calls.length;
 
@@ -124,16 +137,6 @@ describe("период", () => {
     expect(await cache.since(DAY * 6)).toBe(day);
     expect(await cache.since(DAY * 4)).toBe(history);
     expect(loads()).toBe(2);
-  });
-
-  test("для дня и для всей истории используются свои клиенты", async () => {
-    const history = { ...api, checkKey: vi.fn(async () => undefined) };
-    const cache = createCache(() => ({ day: api, history }), () => now);
-    await cache.since(DAY);
-    expect(history.checkKey).not.toHaveBeenCalled();
-    await cache.all();
-    expect(history.checkKey).toHaveBeenCalledOnce();
-    expect(loads()).toBe(1);
   });
 
   test("из двух одновременных загрузок остаётся та, что охватывает больший период", async () => {
@@ -239,14 +242,31 @@ describe("загрузка с запасом", () => {
     expect(loads()).toBe(2);
   });
 
-  test("долгие загрузки идут через клиент истории", async () => {
-    const history = { ...api, checkKey: vi.fn(async () => undefined) };
-    const cache = createCache(() => ({ day: api, history }), () => now);
-    await cache.since(DAY * 9, DAY * 2);
-    await cache.since(now - 85 * DAY, now - 92 * DAY);
-    expect(history.checkKey).not.toHaveBeenCalled();
-    await cache.since(OLD);
-    expect(history.checkKey).toHaveBeenCalledOnce();
+  test("чем больше период, тем ниже приоритет загрузки", async () => {
+    const cache = newCache();
+    for (const days of [1, 31, 32, 93, 94]) {
+      await cache.since(now - days * DAY);
+    }
+    await cache.all();
+    expect(started.map(({ priority }) => priority)).toEqual([
+      "screen",
+      "screen",
+      "months",
+      "months",
+      "history",
+      "history",
+    ]);
+  });
+
+  test("недавний день не ждёт загрузку за несколько месяцев, а давний ждёт", async () => {
+    const cache = newCache();
+    const [months, today, older] = await Promise.all([
+      cache.since(now - 80 * DAY, now - 87 * DAY),
+      cache.since(now - DAY),
+      cache.since(now - 60 * DAY, now - 67 * DAY),
+    ]);
+    expect(today.since).toBe(now - DAY);
+    expect(older).toBe(months);
     expect(loads()).toBe(2);
   });
 
@@ -269,6 +289,27 @@ describe("загрузка с запасом", () => {
     expect(await again).toBe(await first);
     expect(await day).toBe(await first);
     expect(loads()).toBe(1);
+  });
+
+  test("загрузку, которая остановилась вместе с уснувшим устройством, прерывают и начинают заново", async () => {
+    for (const read of [
+      (cache: Cache) => cache.all(),
+      (cache: Cache) => cache.since(OLD),
+      (cache: Cache) => cache.since(now - DAY),
+    ]) {
+      const cache = newCache();
+      let open = () => {};
+      gate = new Promise((resolve) => (open = resolve));
+      const stuck = read(cache);
+      gate = undefined;
+      now += 10 * MINUTE;
+      const fresh = await read(cache);
+      expect(fresh.loadedAt).toBe(now);
+      expect(started.map(({ signal }) => signal.aborted)).toEqual([true, false]);
+      open();
+      await stuck;
+      expect(await read(cache)).toBe(fresh);
+    }
   });
 
   test("загрузку всей истории день не ждёт: она длится больше минуты", async () => {

@@ -1,14 +1,18 @@
 import type { Api } from "../zenkit/api";
+import { PRIORITIES } from "../zenkit/scheduler";
+import type { Priority } from "../zenkit/scheduler";
 import { loadAll, loadSince } from "./load";
 import type { Snapshot } from "./load";
 
 const MAX_AGE_MS = 5 * 60_000;
 
 /**
- * Загрузка за больший период считается долгой. За 93 дня нужно около 64 запросов (research.md, «Проверка
- * готового портала»), и они укладываются в минутный лимит Zenkit с запасом для отчёта за сегодня.
+ * Сколько ждать загрузку с приоритетом `history`: из-за лимита запросов она может длиться несколько минут.
+ * Более старая, скорее всего, остановилась вместе с уснувшим устройством, и её данные уже устарели.
  */
-const LONG_PERIOD_MS = 93 * 86_400_000;
+const MAX_HISTORY_LOADING_MS = 10 * 60_000;
+
+const DAY_MS = 86_400_000;
 
 /** С какого момента загружена вся история. */
 const ALL = -Infinity;
@@ -25,94 +29,95 @@ export interface Cache {
   clear(): void;
 }
 
-/** Через что загружать: `history` — для всей истории и других долгих загрузок, у него ниже приоритет. */
-export interface CacheApis {
-  readonly day: Api;
-  readonly history: Api;
-}
-
 interface Loading {
   readonly from: number;
   readonly startedAt: number;
+  readonly priority: Priority;
+  readonly abort: AbortController;
   readonly promise: Promise<Snapshot>;
 }
 
-/** Загрузки от одного `clear()` до другого и клиенты, запросы которых он прерывает. */
-interface Generation {
-  readonly abort: AbortController;
-  readonly apis: CacheApis;
-  readonly running: Loading[];
-}
-
 /**
- * Хранит полные данные в памяти 5 минут от начала загрузки. `createApis` создаёт клиентов, запросы которых
- * прерывает переданный сигнал, `clock` возвращает текущее время.
+ * Хранит полные данные в памяти 5 минут от начала загрузки. `createApi` создаёт клиент для одной загрузки,
+ * запросы которого прерывает переданный сигнал, `clock` возвращает текущее время.
  */
-export function createCache(createApis: (signal: AbortSignal) => CacheApis, clock: () => number): Cache {
+export function createCache(
+  createApi: (priority: Priority, signal: AbortSignal) => Api,
+  clock: () => number,
+): Cache {
   let snapshots: Snapshot[] = [];
-  let current = newGeneration();
+  let running: Loading[] = [];
 
-  function newGeneration(): Generation {
-    const abort = new AbortController();
-    return { abort, apis: createApis(abort.signal), running: [] };
-  }
-
-  const isFresh = (loadedAt: number): boolean => {
-    const age = clock() - loadedAt;
-    return age >= 0 && age < MAX_AGE_MS;
+  const isYounger = (startedAt: number, limit: number): boolean => {
+    const age = clock() - startedAt;
+    return age >= 0 && age < limit;
   };
+  const isFresh = (loadedAt: number): boolean => isYounger(loadedAt, MAX_AGE_MS);
   /** В данных, загруженных до полуночи, может не быть последних закрытий кончившегося дня. */
   const isToday = (loadedAt: number): boolean => loadedAt >= new Date(clock()).setHours(0, 0, 0, 0);
-  const isFreshToday = (loadedAt: number): boolean => isFresh(loadedAt) && isToday(loadedAt);
-  const isLong = (from: number): boolean => clock() - from > LONG_PERIOD_MS;
   const periodStart = (snapshot: Snapshot): number => snapshot.since ?? ALL;
 
+  /** Чем больше период, тем больше запросов: их число измерено в research.md, «Проверка готового портала». */
+  function priorityFor(from: number): Priority {
+    const days = (clock() - from) / DAY_MS;
+    return days <= 31 ? "screen" : days <= 93 ? "months" : "history";
+  }
+
+  const isAlive = ({ startedAt, priority }: Loading): boolean =>
+    isYounger(startedAt, priority === "history" ? MAX_HISTORY_LOADING_MS : MAX_AGE_MS);
+
   function load(from: number): Promise<Snapshot> {
+    // Остановившаяся загрузка после пробуждения устройства занимала бы очередь перед новой.
+    running.filter((other) => !isAlive(other)).forEach((other) => other.abort.abort());
+
     const startedAt = clock();
-    // `clear()` заменяет `current`, и по этому признаку устаревшая загрузка узнаёт, что её не ждут.
-    const own = current;
-    const api = isLong(from) ? own.apis.history : own.apis.day;
+    const priority = priorityFor(from);
+    const abort = new AbortController();
+    const api = createApi(priority, abort.signal);
     const promise = (from === ALL ? loadAll(api, startedAt) : loadSince(api, from, startedAt))
       .then((snapshot) => {
-        if (own === current && snapshot.failedLists.length === 0) {
+        if (!abort.signal.aborted && snapshot.failedLists.length === 0) {
           snapshots = [...snapshots.filter((other) => isFresh(other.loadedAt)), snapshot];
         }
         return snapshot;
       })
       .finally(() => {
-        own.running.splice(own.running.indexOf(loading), 1);
+        running = running.filter((other) => other !== loading);
       });
-    const loading: Loading = { from, startedAt, promise };
-    own.running.push(loading);
+    const loading: Loading = { from, startedAt, priority, abort, promise };
+    running.push(loading);
     return promise;
   }
 
   return {
     async since(start, loadFrom = start) {
       const suitable = snapshots
-        .filter((snapshot) => periodStart(snapshot) <= start && isFreshToday(snapshot.loadedAt))
+        .filter(({ loadedAt }) => isFresh(loadedAt) && isToday(loadedAt))
+        .filter((snapshot) => periodStart(snapshot) <= start)
         // Более ранняя, но долгая загрузка могла закончиться позже: показать её — вернуться назад.
         .toReversed()
         .sort((a, b) => b.loadedAt - a.loadedAt);
-      const awaited = current.running.findLast(
-        ({ from, startedAt }) =>
-          from <= start &&
-          // Короткая загрузка закончится раньше долгой, а две долгие вместе — позже, чем одна. Поэтому долгую
-          // ждут, даже если она идёт больше 5 минут.
-          (isLong(from) ? isLong(loadFrom) && isToday(startedAt) : isFreshToday(startedAt)),
+      const own = PRIORITIES.indexOf(priorityFor(loadFrom));
+      const awaited = running.findLast(
+        (loading) =>
+          loading.from <= start &&
+          isAlive(loading) &&
+          isToday(loading.startedAt) &&
+          // Загрузка с более высоким приоритетом закончится раньше, а с тем же — встанет в очередь за идущей.
+          PRIORITIES.indexOf(loading.priority) <= own,
       );
       return suitable[0] ?? awaited?.promise ?? load(loadFrom);
     },
     async all() {
       const loaded = snapshots.findLast((snapshot) => snapshot.since === null && isFresh(snapshot.loadedAt));
-      const awaited = current.running.find(({ from }) => from === ALL);
+      const awaited = running.find((loading) => loading.from === ALL && isAlive(loading));
       return loaded ?? awaited?.promise ?? load(ALL);
     },
     clear() {
-      const { abort } = current;
       snapshots = [];
-      current = newGeneration();
-      abort.abort();
+      const abandoned = running;
+      running = [];
+      abandoned.forEach(({ abort }) => abort.abort());
     },
   };
 }

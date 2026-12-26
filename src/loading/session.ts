@@ -27,10 +27,10 @@ export function createSession({ apiKey, fetch, clock, scheduler }: SessionOption
   const apiFor = (priority: Priority, signal: AbortSignal) =>
     createApi(createHttp({ apiKey, fetch, sleep, scheduler, priority, signal }));
 
-  const cache = createCache((cleared) => {
-    const signal = AbortSignal.any([abort.signal, cleared]);
-    return { day: apiFor("screen", signal), history: apiFor("history", signal) };
-  }, clock);
+  const cache = createCache(
+    (priority, signal) => apiFor(priority, AbortSignal.any([abort.signal, signal])),
+    clock,
+  );
   return {
     apiKey,
     cache,

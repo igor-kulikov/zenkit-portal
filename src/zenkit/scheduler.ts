@@ -1,7 +1,12 @@
 import { ZenkitError } from "./errors";
 
-/** `screen` — запросы отчёта за недавний день, `history` — загрузка всей истории или отчёта за давнюю дату. */
-export type Priority = "screen" | "history";
+/**
+ * Очереди от первой к последней: `screen` — отчёт за недавний день, `months` — отчёт за дату до трёх месяцев
+ * назад, `history` — вся история или отчёт за более давнюю дату.
+ */
+export const PRIORITIES = ["screen", "months", "history"] as const;
+
+export type Priority = (typeof PRIORITIES)[number];
 
 /** Когда отправлены последние запросы, в миллисекундах UTC. */
 export interface RequestLog {
@@ -19,26 +24,26 @@ const MAX_PARALLEL = 6;
 /**
  * Zenkit принимает около 250 запросов в минуту и считает в них проверочные запросы браузера (CORS),
  * то есть каждый запрос портала — за два. Отказ на проверочный запрос скрипт не отличит от обрыва связи,
- * поэтому портал не доводит до отказа, а ждёт сам. Запросы истории занимают не весь лимит, чтобы отчёт,
- * открытый во время её загрузки, не ждал следующей минуты.
+ * поэтому портал не доводит до отказа, а ждёт сам. Большие загрузки занимают не весь лимит, чтобы отчёт за
+ * недавний день, открытый в это время, не ждал следующей минуты.
  */
-const MAX_PER_PERIOD: Readonly<Record<Priority, number>> = { screen: 120, history: 90 };
+const MAX_PER_PERIOD: Readonly<Record<Priority, number>> = { screen: 120, months: 90, history: 90 };
 
 /** Минута и секунда запаса на задержку сети. */
 const PERIOD_MS = 61_000;
 
 /** Очередь запросов к Zenkit, одна на весь портал. */
 export function createScheduler(log: RequestLog = memoryLog()): Scheduler {
-  const queues: Readonly<Record<Priority, (() => void)[]>> = { screen: [], history: [] };
+  const queues: Readonly<Record<Priority, (() => void)[]>> = { screen: [], months: [], history: [] };
   let running = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   function startNext(): void {
     clearTimeout(timer);
     while (running < MAX_PARALLEL) {
-      const priority: Priority = queues.screen.length > 0 ? "screen" : "history";
-      const next = queues[priority][0];
-      if (next === undefined) {
+      const priority = PRIORITIES.find((name) => queues[name].length > 0);
+      const next = priority && queues[priority][0];
+      if (priority === undefined || next === undefined) {
         return;
       }
       const now = Date.now();

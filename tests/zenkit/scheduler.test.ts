@@ -61,9 +61,20 @@ test("запросы отчёта идут раньше запросов ист�
   for (let i = 0; i < 8; i++) {
     void scheduler.run(request("history"), "history");
   }
+  void scheduler.run(request("months"), "months");
   void scheduler.run(request("screen"), "screen");
   await wait(50);
-  expect(order.slice(6)).toEqual(["screen", "history", "history"]);
+  expect(order.slice(6)).toEqual(["screen", "months", "history", "history"]);
+});
+
+test("загрузка за несколько месяцев оставляет в лимите место для отчёта за сегодня", async () => {
+  const scheduler = createScheduler();
+  const months = enqueue(scheduler, 100, "months");
+  await wait(0);
+  expect(months.sent()).toBe(90);
+  const report = enqueue(scheduler, 30, "screen");
+  await wait(0);
+  expect(report.sent()).toBe(30);
 });
 
 test("запросы другой вкладки или до перезагрузки страницы учитываются", async () => {
