@@ -17,8 +17,9 @@ test("после закрытия идущие запросы прерваны, 
       }),
   );
   const session = createSession({ apiKey: "key", fetch, clock, scheduler: createScheduler() });
-  // Каждая загрузка начинается с двух запросов, а одновременно идут не больше шести.
-  const loads = [1, 2, 3, 4].map((day) => session.cache.since(day));
+  // Каждая загрузка начинается с двух запросов, а одновременно идут не больше шести. Для более раннего дня
+  // идущая загрузка не подходит, поэтому каждая начинается отдельно.
+  const loads = [4, 3, 2, 1].map((day) => session.cache.since(day));
   await Promise.resolve();
   expect(fetch).toHaveBeenCalledTimes(6);
 

@@ -1,6 +1,6 @@
 import { createSession } from "../loading/session";
 import type { Session } from "../loading/session";
-import { dayBounds } from "../report/dayBounds";
+import { dayBounds, shiftDate } from "../report/dayBounds";
 import { buildDayReport } from "../report/dayReport";
 import { findUndated } from "../report/undated";
 import { deleteKey, loadKey, onKeyChange, saveKey } from "../storage/keyStore";
@@ -17,6 +17,12 @@ import { parseRoute, routeUrl } from "./route";
 import type { ScreenRoute } from "./route";
 import { undatedView } from "./undatedView";
 import type { UndatedState } from "./undatedView";
+
+/**
+ * Сколько дней перед прошлой датой загружается вместе с ней. Загрузка каждого дня отдельно стоит около
+ * 25 запросов, и на пятом-шестом дне листания портал ждал бы следующей минуты лимита Zenkit.
+ */
+const DAYS_IN_RESERVE = 7;
 
 export interface AppOptions {
   readonly root: HTMLElement;
@@ -75,7 +81,8 @@ export function startApp({ root, fetch, clock }: AppOptions): void {
     renderReport({ status: "loading", date });
     await whileShown(
       async () => {
-        const snapshot = await cache.since(bounds.start);
+        const loadFrom = date < dateOf(clock()) ? dayBounds(shiftDate(date, -DAYS_IN_RESERVE)).start : bounds.start;
+        const snapshot = await cache.since(bounds.start, loadFrom);
         return buildDayReport({ date, bounds, ...snapshot });
       },
       (report) => renderReport({ status: "ready", date, report }),

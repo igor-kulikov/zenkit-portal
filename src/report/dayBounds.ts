@@ -17,6 +17,13 @@ export function parseDate(text: string): string | null {
   return !Number.isNaN(time) && new Date(time).toISOString().startsWith(text) ? text : null;
 }
 
+/** Дата `ГГГГ-ММ-ДД`, отстоящая от `date` на `days` дней. Считается в UTC, где в сутках всегда 24 часа. */
+export function shiftDate(date: string, days: number): string {
+  const time = new Date(`${date}T00:00:00Z`);
+  time.setUTCDate(time.getUTCDate() + days);
+  return time.toISOString().slice(0, 10);
+}
+
 function localMidnight(year: number, month: number, day: number): number {
   const date = new Date(2000, 0, 1);
   // `new Date(year, …)` понимает годы 0–99 как 1900–1999, а `setFullYear` — буквально.

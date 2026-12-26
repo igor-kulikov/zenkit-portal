@@ -3,7 +3,7 @@ import type { DayReport } from "../../src/report/model";
 import { createReportView } from "../../src/ui/reportView";
 import type { ReportState, ReportView } from "../../src/ui/reportView";
 import type { ZenkitErrorReason } from "../../src/zenkit/errors";
-import { clickButton, clickLink, hasButton, outline } from "./screen";
+import { clickButton, clickLink, hasButton, isDisabled, outline } from "./screen";
 
 const TODAY = "2026-12-25";
 const DATE = "2026-12-24";
@@ -138,6 +138,20 @@ describe("выбор дня", () => {
       expect(options.navigate).toHaveBeenCalledOnce();
     });
 
+    test("соседний день отсчитывается от набранной даты, если её видно в поле", () => {
+      type("2026-12-10");
+      input().dispatchEvent(new Event("blur"));
+      clickButton(view.element, "Предыдущий день");
+      vi.advanceTimersByTime(700);
+      expect(options.navigate.mock.calls).toEqual([[{ view: "report", date: "2026-12-09" }]]);
+    });
+
+    test("от набранной сегодняшней даты «Следующий день» не уходит в будущее", () => {
+      type(TODAY);
+      clickButton(view.element, "Следующий день");
+      expect(options.navigate.mock.calls).toEqual([[{ view: "report", date: TODAY }]]);
+    });
+
     test("после набора дата из календаря открывается сразу", () => {
       type("2026-01-24");
       input().dispatchEvent(new Event("pointerdown"));
@@ -170,6 +184,35 @@ describe("выбор дня", () => {
       input().dispatchEvent(new Event("blur"));
       expect(input().value).toBe(DATE);
     });
+  });
+
+  test.each([
+    ["2026-12-24", "2026-12-23", "2026-12-25"],
+    ["2026-12-01", "2026-11-30", "2026-12-02"],
+    ["2026-01-01", "2025-12-31", "2026-01-02"],
+    ["2025-12-31", "2025-12-30", "2026-01-01"],
+    ["2026-03-29", "2026-03-28", "2026-03-30"],
+    ["2026-03-30", "2026-03-29", "2026-03-31"],
+    ["1999-12-31", "1999-12-30", "2000-01-01"],
+  ])("соседние дни для %s — %s и %s", (date, previous, next) => {
+    render({ status: "loading", date });
+    clickButton(view.element, "Предыдущий день");
+    expect(options.navigate).toHaveBeenLastCalledWith({ view: "report", date: previous });
+    clickButton(view.element, "Следующий день");
+    expect(options.navigate).toHaveBeenLastCalledWith({ view: "report", date: next });
+  });
+
+  test("для сегодняшней даты «Следующий день» отключён, пока не наступит новый день", () => {
+    render({ status: "loading", date: TODAY });
+    expect(isDisabled(view.element, "Следующий день")).toBe(true);
+    expect(isDisabled(view.element, "Предыдущий день")).toBe(false);
+    view.setToday("2026-12-26");
+    expect(isDisabled(view.element, "Следующий день")).toBe(false);
+
+    view.render({ status: "loading", date: "2026-12-26" }, "2026-12-26");
+    expect(isDisabled(view.element, "Следующий день")).toBe(true);
+    view.render({ status: "loading", date: DATE }, "2026-12-26");
+    expect(isDisabled(view.element, "Следующий день")).toBe(false);
   });
 
   test("«Сегодня» открывает отчёт без даты в адресе", () => {
@@ -270,6 +313,8 @@ describe("состояния", () => {
     expect(view.element.querySelector("h1")).toBeNull();
     expect(input().value).toBe("");
     expect(hasButton(view.element, "Сегодня")).toBe(true);
+    expect(isDisabled(view.element, "Предыдущий день")).toBe(true);
+    expect(isDisabled(view.element, "Следующий день")).toBe(true);
     expect(text()).not.toContain("Подарок");
   });
 

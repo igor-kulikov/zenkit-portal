@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { MockInstance } from "vitest";
 import { startApp } from "../../src/ui/app";
 import { FAKE_NOW, fakeZenkit, json, WRONG_KEY } from "../fake/fakeZenkit";
-import { byText, clickButton, clickLink, hasButton, hasLink, outline, submitKey } from "./screen";
+import { byText, clickButton, clickLink, hasButton, hasLink, isDisabled, outline, submitKey } from "./screen";
 
 const KEY = "good-secret-key";
 const STORAGE_NAME = "zenkit-portal.api-key";
@@ -176,6 +176,38 @@ describe("отчёт", () => {
     fail();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(heading()).toBe("24 декабря 2026, четверг");
+  });
+});
+
+describe("соседние дни", () => {
+  test("на два дня назад и обратно к сегодняшнему", async () => {
+    start();
+    await showsReport("25 декабря 2026, пятница");
+    clickButton(root, "Предыдущий день");
+    await showsReport("24 декабря 2026, четверг");
+    expect(address()).toBe("/?date=2026-12-24");
+    clickButton(root, "Предыдущий день");
+    await showsReport("23 декабря 2026, среда");
+    clickButton(root, "Следующий день");
+    await showsReport("24 декабря 2026, четверг");
+    expect(outline(root)).toContain("- ✓ Кофе 11:00");
+    clickButton(root, "Следующий день");
+    await showsReport("25 декабря 2026, пятница");
+    expect(address()).toBe("/");
+    expect(isDisabled(root, "Следующий день")).toBe(true);
+  });
+
+  test("неделю назад портал листает за две загрузки", async () => {
+    start();
+    await showsReport("25 декабря 2026, пятница");
+    for (let days = 1; days <= 8; days++) {
+      clickButton(root, "Предыдущий день");
+    }
+    await showsReport("17 декабря 2026, четверг");
+    expect(loads()).toBe(2);
+    clickButton(root, "Предыдущий день");
+    await showsReport("16 декабря 2026, среда");
+    expect(loads()).toBe(3);
   });
 });
 

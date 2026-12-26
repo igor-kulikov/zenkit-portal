@@ -110,7 +110,13 @@ describe("период", () => {
 
   test("из двух одновременных загрузок остаётся та, что охватывает больший период", async () => {
     const cache = newCache();
-    const [earlier] = await Promise.all([cache.since(DAY * 4), cache.since(DAY * 5)]);
+    let open = () => {};
+    gate = new Promise((resolve) => (open = resolve));
+    const later = cache.since(DAY * 5);
+    gate = undefined;
+    const earlier = await cache.since(DAY * 4);
+    open();
+    await later;
     expect(await cache.since(DAY * 4)).toBe(earlier);
     expect(loads()).toBe(2);
   });
@@ -139,6 +145,32 @@ describe("одновременные запросы", () => {
     const [a, b] = await Promise.all([cache.since(DAY), cache.since(DAY)]);
     expect(a).toBe(b);
     await Promise.all([cache.all(), cache.all()]);
+    expect(loads()).toBe(2);
+  });
+});
+
+describe("загрузка с запасом", () => {
+  test("данные загружаются с более раннего момента и подходят для дней между ними", async () => {
+    const cache = newCache();
+    const first = await cache.since(DAY * 5, DAY * 3);
+    expect(first.since).toBe(DAY * 3);
+    expect(await cache.since(DAY * 4, DAY * 2)).toBe(first);
+    expect(await cache.since(DAY * 3, DAY)).toBe(first);
+    expect(loads()).toBe(1);
+    expect((await cache.since(DAY * 2, DAY)).since).toBe(DAY);
+    expect(loads()).toBe(2);
+  });
+
+  test("день ждёт загрузку, которая уже идёт и его охватывает", async () => {
+    const cache = newCache();
+    const [a, b] = await Promise.all([cache.since(DAY * 5, DAY * 3), cache.since(DAY * 4, DAY * 2)]);
+    expect(b).toBe(a);
+    expect(loads()).toBe(1);
+  });
+
+  test("загрузку всей истории день не ждёт: она длится больше минуты", async () => {
+    const cache = newCache();
+    await Promise.all([cache.all(), cache.since(DAY * 5)]);
     expect(loads()).toBe(2);
   });
 });

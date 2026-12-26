@@ -5,8 +5,11 @@ import type { Snapshot } from "./load";
 const MAX_AGE_MS = 5 * 60_000;
 
 export interface Cache {
-  /** Данные для дня, который начинается в `start`: события с этого момента или более раннего. */
-  since(start: number): Promise<Snapshot>;
+  /**
+   * Данные для дня, который начинается в `start`: события с этого момента или более раннего.
+   * Если их ещё нет, загружаются события с момента `loadFrom`, чтобы хватило и на предыдущие дни.
+   */
+  since(start: number, loadFrom?: number): Promise<Snapshot>;
   /** Вся история и задачи всех списков. */
   all(): Promise<Snapshot>;
   /** Забывает данные; загрузки, которые уже идут, в кэш не попадут. */
@@ -62,13 +65,15 @@ export function createCache(apis: CacheApis, clock: () => number): Cache {
   }
 
   return {
-    async since(start) {
+    async since(start, loadFrom = start) {
       const suitable = [full, recent]
         .filter(isFresh)
         .filter((snapshot) => snapshot.since === null || snapshot.since <= start)
         // Вся история могла начать загружаться раньше, чем данные дня: показать её — вернуться назад.
         .sort((a, b) => b.loadedAt - a.loadedAt);
-      return suitable[0] ?? load(start, () => loadSince(apis.day, start, clock()));
+      // Из загрузок, которые уже идут, — начатая последней. Вся история не подходит: она длится больше минуты.
+      const running = [...pending].findLast(([from]) => from !== "all" && from <= start)?.[1];
+      return suitable[0] ?? running ?? load(loadFrom, () => loadSince(apis.day, loadFrom, clock()));
     },
     async all() {
       return isFresh(full) ? full : load("all", () => loadAll(apis.history, clock()));

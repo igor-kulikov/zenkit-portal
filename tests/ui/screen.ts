@@ -12,7 +12,9 @@ function click(root: ParentNode, selector: string, text: string): void {
   element.click();
 }
 
-export const clickButton = (root: ParentNode, text: string): void => click(root, "button", text);
+export const isDisabled = (root: ParentNode, text: string): boolean | undefined =>
+  byText<HTMLButtonElement>(root, "button", text)?.disabled;
+export const clickButton =(root: ParentNode, text: string): void => click(root, "button", text);
 export const clickLink = (root: ParentNode, text: string): void => click(root, "a", text);
 export const hasButton = (root: ParentNode, text: string): boolean => byText(root, "button", text) !== null;
 export const hasLink = (root: ParentNode, text: string): boolean => byText(root, "a", text) !== null;

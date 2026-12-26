@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { beforeEach, expect, test } from "vitest";
 import { createSession } from "../../src/loading/session";
-import { dayBounds } from "../../src/report/dayBounds";
+import { dayBounds, shiftDate } from "../../src/report/dayBounds";
 import { buildDayReport } from "../../src/report/dayReport";
 import { findUndated } from "../../src/report/undated";
 import { createScheduler } from "../../src/zenkit/scheduler";
@@ -79,6 +79,30 @@ test("отчёт за сегодня", async () => {
       `подзадач ${report.closedSubtaskCount}, незагруженных списков ${report.failedLists.length}`,
   );
   expect(report.failedLists.length).toBe(0);
+  expect(seconds).toBeLessThan(10);
+});
+
+test("листание на восемь дней назад", async () => {
+  const yesterday = shiftDate(today(), -1);
+  const loadFrom = dayBounds(shiftDate(yesterday, -7)).start;
+
+  const started = performance.now();
+  const failed = new Set<string>();
+  let closed = 0;
+  for (let days = 0; days <= 7; days++) {
+    const date = shiftDate(yesterday, -days);
+    const bounds = dayBounds(date);
+    const report = buildDayReport({ date, bounds, ...(await cache.since(bounds.start, loadFrom)) });
+    closed += report.closedTaskCount + report.closedSubtaskCount;
+    report.failedLists.forEach((name) => failed.add(name));
+  }
+  const seconds = (performance.now() - started) / 1000;
+
+  console.log(
+    `Восемь дней: ${seconds.toFixed(1)} с, запросов ${count.requests}, ответов 429 — ${count.limited}, ` +
+      `закрыто всего ${closed}, незагруженных списков ${failed.size}`,
+  );
+  expect(failed.size).toBe(0);
   expect(seconds).toBeLessThan(10);
 });
 

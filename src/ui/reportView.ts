@@ -1,3 +1,4 @@
+import { shiftDate } from "../report/dayBounds";
 import type { DayReport, ListSection, TaskEntry } from "../report/model";
 import type { ZenkitErrorReason } from "../zenkit/errors";
 import { dayText, timeText } from "./dates";
@@ -65,11 +66,19 @@ export function createReportView({ navigate, onRefresh, onRetry }: ReportViewOpt
     showInField(shownDate);
     navigate({ view: "report", date: null });
   };
+  // Набранная дата вне этих границ не дописана: например, год ещё не введён.
+  const inRange = () => dateInput.value >= MIN_DATE && dateInput.value <= dateInput.max;
+  const openNeighbour = (days: 1 | -1) => {
+    // Набранную дату портал открывает после паузы, но пользователь считает дни от той, которую видит в поле.
+    const date = shiftDate(inRange() ? dateInput.value : shownDate, days);
+    showInField(shownDate);
+    navigate({ view: "report", date: date > dateInput.max ? dateInput.max : date });
+  };
+  const previousButton = button("Предыдущий день", () => openNeighbour(-1));
+  const nextButton = button("Следующий день", () => openNeighbour(1));
 
   dateInput.addEventListener("keydown", () => (typing = true));
   dateInput.addEventListener("pointerdown", () => (typing = false));
-  // Набранная дата вне этих границ не дописана: например, год ещё не введён.
-  const inRange = () => dateInput.value >= MIN_DATE && dateInput.value <= dateInput.max;
   dateInput.addEventListener("change", () => {
     clearTimeout(typingTimer);
     if (!typing) {
@@ -93,6 +102,8 @@ export function createReportView({ navigate, onRefresh, onRetry }: ReportViewOpt
       { className: "day-picker" },
       el("label", { htmlFor: dateInput.id }, "День"),
       dateInput,
+      previousButton,
+      nextButton,
       button("Сегодня", openToday),
     ),
     content,
@@ -124,6 +135,13 @@ export function createReportView({ navigate, onRefresh, onRetry }: ReportViewOpt
     if (dateInput.max !== today) {
       dateInput.max = today;
     }
+    updateButtons();
+  }
+
+  /** Если дата в адресе неверна, соседних дней нет. */
+  function updateButtons(): void {
+    previousButton.disabled = shownDate === "";
+    nextButton.disabled = shownDate === "" || shownDate >= dateInput.max;
   }
 
   return {
@@ -135,6 +153,7 @@ export function createReportView({ navigate, onRefresh, onRetry }: ReportViewOpt
       // Экран возвращают на страницу — в поле могла остаться дата, набранная перед уходом.
       if (shownDate !== date || date === "" || !element.isConnected) {
         showInField(date);
+        updateButtons();
       }
       content.replaceChildren(...contentOf(state));
     },
