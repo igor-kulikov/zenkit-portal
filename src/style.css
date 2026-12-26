@@ -121,6 +121,17 @@ a {
   column-gap: 1.5rem;
 }
 
+/* На телефоне «Предыдущий день» и «Следующий день» помещаются в одну строку. */
+@media (max-width: 30rem) {
+  .day-picker {
+    column-gap: 0.5rem;
+  }
+
+  .day-picker button {
+    padding: 0 0.6rem;
+  }
+}
+
 .data-time,
 .note,
 .loading,
