@@ -5,7 +5,7 @@ import { ZenkitError } from "../../src/zenkit/errors";
 
 const MINUTE = 60_000;
 const DAY = 86_400_000;
-/** Дата больше чем за месяц до `now`: её загрузка считается долгой. */
+/** Дата больше чем за 93 дня до `now`: её загрузка считается долгой. */
 const OLD = -400 * DAY;
 
 let now: number;
@@ -31,7 +31,7 @@ beforeEach(() => {
   };
 });
 
-const newCache = () => createCache({ day: api, history: api }, () => now);
+const newCache = () => createCache(() => ({ day: api, history: api }), () => now);
 /** Сколько раз начиналась загрузка. */
 const loads = () => api.checkKey.mock.calls.length;
 
@@ -128,7 +128,7 @@ describe("период", () => {
 
   test("для дня и для всей истории используются свои клиенты", async () => {
     const history = { ...api, checkKey: vi.fn(async () => undefined) };
-    const cache = createCache({ day: api, history }, () => now);
+    const cache = createCache(() => ({ day: api, history }), () => now);
     await cache.since(DAY);
     expect(history.checkKey).not.toHaveBeenCalled();
     await cache.all();
@@ -241,11 +241,33 @@ describe("загрузка с запасом", () => {
 
   test("долгие загрузки идут через клиент истории", async () => {
     const history = { ...api, checkKey: vi.fn(async () => undefined) };
-    const cache = createCache({ day: api, history }, () => now);
+    const cache = createCache(() => ({ day: api, history }), () => now);
     await cache.since(DAY * 9, DAY * 2);
+    await cache.since(now - 85 * DAY, now - 92 * DAY);
     expect(history.checkKey).not.toHaveBeenCalled();
     await cache.since(OLD);
     expect(history.checkKey).toHaveBeenCalledOnce();
+    expect(loads()).toBe(2);
+  });
+
+  test("дата в пределах трёх месяцев не ждёт загрузку всей истории", async () => {
+    const cache = newCache();
+    const [all, day] = await Promise.all([cache.all(), cache.since(now - 26 * DAY, now - 33 * DAY)]);
+    expect(day).not.toBe(all);
+    expect(day.since).toBe(now - 33 * DAY);
+  });
+
+  test("долгую загрузку, которая идёт больше 5 минут, продолжают ждать", async () => {
+    const cache = newCache();
+    let open = () => {};
+    gate = new Promise((resolve) => (open = resolve));
+    const first = cache.all();
+    now += 6 * MINUTE;
+    const again = cache.all();
+    const day = cache.since(OLD);
+    open();
+    expect(await again).toBe(await first);
+    expect(await day).toBe(await first);
     expect(loads()).toBe(1);
   });
 

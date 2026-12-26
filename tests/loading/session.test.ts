@@ -32,6 +32,36 @@ test("после закрытия идущие запросы прерваны, 
   expect(fetch).toHaveBeenCalledTimes(6);
 });
 
+test("после сброса кэша запросы прежних загрузок прерваны, а новые загрузки работают", async () => {
+  const signals: AbortSignal[] = [];
+  const answer = fakeZenkit();
+  let hang = true;
+  const session = createSession({
+    apiKey: "key",
+    clock,
+    scheduler: createScheduler(),
+    fetch: (url, init) => {
+      if (!hang) {
+        return answer(url, init);
+      }
+      return new Promise((_resolve, reject) => {
+        signals.push(init!.signal!);
+        init!.signal!.addEventListener("abort", () => reject(new Error("aborted")));
+      });
+    },
+  });
+  const abandoned = session.cache.all();
+  await Promise.resolve();
+  expect(signals).toHaveLength(2);
+
+  session.cache.clear();
+  hang = false;
+
+  await expect(abandoned).rejects.toMatchObject({ reason: "unavailable" });
+  expect(signals.every((signal) => signal.aborted)).toBe(true);
+  await expect(session.cache.since(FAKE_NOW)).resolves.toMatchObject({ failedLists: [] });
+});
+
 test("отчёт загружается с приоритетом экрана, давняя дата и вся история — с приоритетом истории", async () => {
   const scheduler = createScheduler();
   const priorities = new Set<Priority>();

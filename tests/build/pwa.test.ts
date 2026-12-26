@@ -62,8 +62,8 @@ test("service worker обрабатывает только файлы порта
   expect(worker).toMatch(/registerRoute\(new \w+\.NavigationRoute\(/);
 });
 
-test("новая версия ждёт следующего открытия и не перезагружает страницу", () => {
-  // skipWaiting вызывается только по сообщению страницы, а портал его не отправляет.
+test("новая версия не включается сама, пока портал открыт", () => {
+  // skipWaiting вызывается только по сообщению страницы; когда его отправлять, решает src/updates.ts.
   const calls = read("sw.js").match(/.{0,60}skipWaiting\(\)/g) ?? [];
   expect(calls).toHaveLength(1);
   expect(calls[0]).toContain("SKIP_WAITING");

@@ -4,8 +4,11 @@ import type { Snapshot } from "./load";
 
 const MAX_AGE_MS = 5 * 60_000;
 
-/** Загрузка за больший период считается долгой: она может не уложиться в минутный лимит запросов Zenkit. */
-const LONG_PERIOD_MS = 31 * 86_400_000;
+/**
+ * Загрузка за больший период считается долгой. За 93 дня нужно около 64 запросов (research.md, «Проверка
+ * готового портала»), и они укладываются в минутный лимит Zenkit с запасом для отчёта за сегодня.
+ */
+const LONG_PERIOD_MS = 93 * 86_400_000;
 
 /** С какого момента загружена вся история. */
 const ALL = -Infinity;
@@ -18,7 +21,7 @@ export interface Cache {
   since(start: number, loadFrom?: number): Promise<Snapshot>;
   /** Вся история и задачи всех списков. */
   all(): Promise<Snapshot>;
-  /** Забывает данные; загрузки, которые уже идут, в кэш не попадут. */
+  /** Забывает данные и прерывает загрузки, которые уже идут: их запросы задержали бы новые. */
   clear(): void;
 }
 
@@ -34,38 +37,53 @@ interface Loading {
   readonly promise: Promise<Snapshot>;
 }
 
-/** Хранит полные данные в памяти 5 минут от начала загрузки. `clock` возвращает текущее время. */
-export function createCache(apis: CacheApis, clock: () => number): Cache {
+/** Загрузки от одного `clear()` до другого и клиенты, запросы которых он прерывает. */
+interface Generation {
+  readonly abort: AbortController;
+  readonly apis: CacheApis;
+  readonly running: Loading[];
+}
+
+/**
+ * Хранит полные данные в памяти 5 минут от начала загрузки. `createApis` создаёт клиентов, запросы которых
+ * прерывает переданный сигнал, `clock` возвращает текущее время.
+ */
+export function createCache(createApis: (signal: AbortSignal) => CacheApis, clock: () => number): Cache {
   let snapshots: Snapshot[] = [];
-  let running: Loading[] = [];
+  let current = newGeneration();
+
+  function newGeneration(): Generation {
+    const abort = new AbortController();
+    return { abort, apis: createApis(abort.signal), running: [] };
+  }
 
   const isFresh = (loadedAt: number): boolean => {
     const age = clock() - loadedAt;
     return age >= 0 && age < MAX_AGE_MS;
   };
   /** В данных, загруженных до полуночи, может не быть последних закрытий кончившегося дня. */
-  const isFreshToday = (loadedAt: number): boolean =>
-    isFresh(loadedAt) && loadedAt >= new Date(clock()).setHours(0, 0, 0, 0);
+  const isToday = (loadedAt: number): boolean => loadedAt >= new Date(clock()).setHours(0, 0, 0, 0);
+  const isFreshToday = (loadedAt: number): boolean => isFresh(loadedAt) && isToday(loadedAt);
   const isLong = (from: number): boolean => clock() - from > LONG_PERIOD_MS;
   const periodStart = (snapshot: Snapshot): number => snapshot.since ?? ALL;
 
   function load(from: number): Promise<Snapshot> {
     const startedAt = clock();
-    const api = isLong(from) ? apis.history : apis.day;
-    // `clear()` заменяет `running`, и по этому признаку устаревшая загрузка узнаёт, что её не ждут.
-    const own = running;
+    // `clear()` заменяет `current`, и по этому признаку устаревшая загрузка узнаёт, что её не ждут.
+    const own = current;
+    const api = isLong(from) ? own.apis.history : own.apis.day;
     const promise = (from === ALL ? loadAll(api, startedAt) : loadSince(api, from, startedAt))
       .then((snapshot) => {
-        if (own === running && snapshot.failedLists.length === 0) {
+        if (own === current && snapshot.failedLists.length === 0) {
           snapshots = [...snapshots.filter((other) => isFresh(other.loadedAt)), snapshot];
         }
         return snapshot;
       })
       .finally(() => {
-        own.splice(own.indexOf(loading), 1);
+        own.running.splice(own.running.indexOf(loading), 1);
       });
     const loading: Loading = { from, startedAt, promise };
-    own.push(loading);
+    own.running.push(loading);
     return promise;
   }
 
@@ -76,23 +94,25 @@ export function createCache(apis: CacheApis, clock: () => number): Cache {
         // Более ранняя, но долгая загрузка могла закончиться позже: показать её — вернуться назад.
         .toReversed()
         .sort((a, b) => b.loadedAt - a.loadedAt);
-      const awaited = running.findLast(
+      const awaited = current.running.findLast(
         ({ from, startedAt }) =>
           from <= start &&
-          isFreshToday(startedAt) &&
-          // Короткая загрузка закончится раньше долгой, а две долгие вместе — позже, чем одна.
-          (!isLong(from) || isLong(loadFrom)),
+          // Короткая загрузка закончится раньше долгой, а две долгие вместе — позже, чем одна. Поэтому долгую
+          // ждут, даже если она идёт больше 5 минут.
+          (isLong(from) ? isLong(loadFrom) && isToday(startedAt) : isFreshToday(startedAt)),
       );
       return suitable[0] ?? awaited?.promise ?? load(loadFrom);
     },
     async all() {
       const loaded = snapshots.findLast((snapshot) => snapshot.since === null && isFresh(snapshot.loadedAt));
-      const awaited = running.find(({ from, startedAt }) => from === ALL && isFresh(startedAt));
+      const awaited = current.running.find(({ from }) => from === ALL);
       return loaded ?? awaited?.promise ?? load(ALL);
     },
     clear() {
+      const { abort } = current;
       snapshots = [];
-      running = [];
+      current = newGeneration();
+      abort.abort();
     },
   };
 }

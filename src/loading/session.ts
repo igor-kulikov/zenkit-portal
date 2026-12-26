@@ -24,15 +24,17 @@ export interface SessionOptions {
 export function createSession({ apiKey, fetch, clock, scheduler }: SessionOptions): Session {
   const abort = new AbortController();
   const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-  const apiFor = (priority: Priority) =>
-    createApi(createHttp({ apiKey, fetch, sleep, scheduler, priority, signal: abort.signal }));
+  const apiFor = (priority: Priority, signal: AbortSignal) =>
+    createApi(createHttp({ apiKey, fetch, sleep, scheduler, priority, signal }));
 
-  const api = apiFor("screen");
-  const cache = createCache({ day: api, history: apiFor("history") }, clock);
+  const cache = createCache((cleared) => {
+    const signal = AbortSignal.any([abort.signal, cleared]);
+    return { day: apiFor("screen", signal), history: apiFor("history", signal) };
+  }, clock);
   return {
     apiKey,
     cache,
-    checkKey: () => api.checkKey(),
+    checkKey: () => apiFor("screen", abort.signal).checkKey(),
     close() {
       abort.abort();
       cache.clear();
