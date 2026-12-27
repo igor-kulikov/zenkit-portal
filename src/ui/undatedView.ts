@@ -1,6 +1,6 @@
 import type { UndatedItem } from "../report/model";
 import type { ZenkitErrorReason } from "../zenkit/errors";
-import { alertBox, button, el, loadingBox, nameList, screenLink } from "./dom";
+import { alertBox, button, el, loadingBox, nameList, screenLink, taskLink } from "./dom";
 import type { Navigate } from "./dom";
 import { errorText } from "./errorText";
 import { subtasksText, tasksText } from "./plurals";
@@ -71,6 +71,7 @@ function listSection(items: readonly UndatedItem[]): HTMLElement {
 
 /** `items` — сама задача, если она без даты, и её подзадачи без даты. */
 function taskItem(items: readonly UndatedItem[]): HTMLElement {
+  const [first] = items;
   const taskUndated = items.some((item) => item.subtaskText === null);
   const subtasks = items.flatMap((item) => (item.subtaskText === null ? [] : [item.subtaskText]));
   return el(
@@ -79,7 +80,7 @@ function taskItem(items: readonly UndatedItem[]): HTMLElement {
     el(
       "div",
       { className: taskUndated ? "item" : "item heading-only" },
-      el("span", { className: "title" }, items[0]?.taskTitle ?? ""),
+      first === undefined ? null : taskLink(first.taskTitle, first.listShortId, first.taskShortId),
     ),
     subtasks.length === 0
       ? null

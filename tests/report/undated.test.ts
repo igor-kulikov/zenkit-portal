@@ -11,7 +11,13 @@ function undated(events: HistoryEvent[], ...tasks: Task[]) {
 
 test("задача и подзадача, созданные закрытыми", () => {
   const items = findUndated({ lists: [LIST], tasks: [task({ closed: true }, "+ а", "- б")], events: [] });
-  const common = { listId: 10, listName: "Список А", taskShortId: "task", taskTitle: "Задача" };
+  const common = {
+    listId: 10,
+    listShortId: "list-a",
+    listName: "Список А",
+    taskShortId: "task",
+    taskTitle: "Задача",
+  };
   expect(items).toEqual([
     { ...common, subtaskText: null },
     { ...common, subtaskText: "а" },

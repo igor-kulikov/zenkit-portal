@@ -19,6 +19,10 @@ export const clickLink = (root: ParentNode, text: string): void => click(root, "
 export const hasButton = (root: ParentNode, text: string): boolean => byText(root, "button", text) !== null;
 export const hasLink = (root: ParentNode, text: string): boolean => byText(root, "a", text) !== null;
 
+/** Ссылки внутри списков экрана: текст и адрес. */
+export const taskLinks = (root: ParentNode): [string, string][] =>
+  [...root.querySelectorAll<HTMLAnchorElement>(".list a")].map((link) => [link.textContent ?? "", link.href]);
+
 /** Списки экрана построчно: `# список`, `задача`, `- подзадача`; приглушённые задачи в скобках. */
 export function outline(root: ParentNode): string[] {
   const line = (item: Element) => [...item.children].map((part) => part.textContent).join(" ");

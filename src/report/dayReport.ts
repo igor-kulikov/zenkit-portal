@@ -26,7 +26,7 @@ export function buildDayReport(input: DayReportInput): DayReport {
       .filter((entry) => entry.closedAt !== null || entry.subtasks.length > 0)
       .sort((a, b) => firstClosing(a) - firstClosing(b));
     if (entries.length > 0) {
-      lists.push({ listId: list.id, name: list.name, tasks: entries });
+      lists.push({ listId: list.id, shortId: list.shortId, name: list.name, tasks: entries });
     }
   }
 

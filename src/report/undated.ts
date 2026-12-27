@@ -23,6 +23,7 @@ export function findUndated({ lists, tasks, events }: UndatedInput): UndatedItem
       const add = (subtaskText: string | null) =>
         items.push({
           listId: list.id,
+          listShortId: list.shortId,
           listName: list.name,
           taskShortId: task.shortId,
           taskTitle: task.title,

@@ -2,7 +2,7 @@ import { expect, test, vi } from "vitest";
 import type { UndatedItem } from "../../src/report/model";
 import { undatedView } from "../../src/ui/undatedView";
 import type { UndatedState } from "../../src/ui/undatedView";
-import { clickButton, clickLink, hasButton, outline } from "./screen";
+import { clickButton, clickLink, hasButton, outline, taskLinks } from "./screen";
 
 const navigate = vi.fn();
 const onRetry = vi.fn();
@@ -10,6 +10,7 @@ const show = (state: UndatedState) => undatedView({ state, navigate, onRetry });
 
 const item = (listId: number, taskShortId: string, subtaskText: string | null): UndatedItem => ({
   listId,
+  listShortId: `l${listId}`,
   listName: `Список ${listId}`,
   taskShortId,
   taskTitle: `Задача ${taskShortId}`,
@@ -51,6 +52,11 @@ test("количество и перечень; задача, у которой 
     "(Задача b)",
     "- y",
     "Задача c",
+  ]);
+  expect(taskLinks(view)).toEqual([
+    ["Задача a", "https://todo.zenkit.com/i/l2/a"],
+    ["Задача b", "https://todo.zenkit.com/i/l1/b"],
+    ["Задача c", "https://todo.zenkit.com/i/l1/c"],
   ]);
 });
 

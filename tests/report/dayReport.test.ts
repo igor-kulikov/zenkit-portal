@@ -26,11 +26,13 @@ test("сценарий 1: задачи двух списков сгруппир�
     lists: [
       {
         listId: 11,
+        shortId: "list-b",
         name: "Бытовые дела",
         tasks: [{ shortId: "b", title: "Вторая", closed: true, closedAt: at("2026-12-24T09:00"), subtasks: [] }],
       },
       {
         listId: 10,
+        shortId: "list-a",
         name: "Список А",
         tasks: [{ shortId: "a", title: "Первая", closed: true, closedAt: at("2026-12-24T10:00"), subtasks: [] }],
       },

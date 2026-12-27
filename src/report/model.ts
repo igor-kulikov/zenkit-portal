@@ -77,6 +77,7 @@ export interface TaskEntry {
 
 export interface ListSection {
   readonly listId: number;
+  readonly shortId: string;
   readonly name: string;
   readonly tasks: readonly TaskEntry[];
 }
@@ -93,6 +94,7 @@ export interface DayReport {
 
 export interface UndatedItem {
   readonly listId: number;
+  readonly listShortId: string;
   readonly listName: string;
   readonly taskShortId: string;
   readonly taskTitle: string;

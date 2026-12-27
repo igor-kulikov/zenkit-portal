@@ -2,7 +2,7 @@ import { shiftDate } from "../report/dayBounds";
 import type { DayReport, ListSection, TaskEntry } from "../report/model";
 import type { ZenkitErrorReason } from "../zenkit/errors";
 import { dayText, timeText } from "./dates";
-import { alertBox, button, el, loadingBox, nameList, screenLink } from "./dom";
+import { alertBox, button, el, loadingBox, nameList, screenLink, taskLink } from "./dom";
 import type { Navigate } from "./dom";
 import { errorText } from "./errorText";
 import { subtasksText, tasksText } from "./plurals";
@@ -194,30 +194,33 @@ function listSection(list: ListSection): HTMLElement {
     "section",
     { className: "list" },
     el("h2", {}, list.name),
-    el("ul", { className: "tasks" }, ...list.tasks.map(taskItem)),
+    el("ul", { className: "tasks" }, ...list.tasks.map((task) => taskItem(task, list.shortId))),
   );
 }
 
-function taskItem(task: TaskEntry): HTMLElement {
+function taskItem(task: TaskEntry, listShortId: string): HTMLElement {
+  const title = taskLink(task.title, listShortId, task.shortId);
   const line =
     task.closedAt === null
       ? el(
           "div",
           { className: "item heading-only" },
-          el("span", { className: "title" }, task.title),
+          title,
           el("span", { className: "state" }, task.closed ? "закрыта" : "открыта"),
         )
-      : closedItem(task.title, task.closedAt);
-  const subtasks = task.subtasks.map((subtask) => el("li", {}, closedItem(subtask.text, subtask.closedAt)));
+      : closedItem(title, task.closedAt);
+  const subtasks = task.subtasks.map(({ text, closedAt }) =>
+    el("li", {}, closedItem(el("span", { className: "title" }, text), closedAt)),
+  );
   return el("li", {}, line, subtasks.length > 0 ? el("ul", { className: "subtasks" }, ...subtasks) : null);
 }
 
-function closedItem(text: string, closedAt: number): HTMLElement {
+function closedItem(title: HTMLElement, closedAt: number): HTMLElement {
   return el(
     "div",
     { className: "item closed" },
     el("span", { className: "mark", ariaHidden: "true" }, "✓"),
-    el("span", { className: "title" }, text),
+    title,
     el("time", { dateTime: new Date(closedAt).toISOString() }, timeText(closedAt)),
   );
 }

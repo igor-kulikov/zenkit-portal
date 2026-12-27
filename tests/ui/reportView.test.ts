@@ -3,7 +3,7 @@ import type { DayReport } from "../../src/report/model";
 import { createReportView } from "../../src/ui/reportView";
 import type { ReportState, ReportView } from "../../src/ui/reportView";
 import type { ZenkitErrorReason } from "../../src/zenkit/errors";
-import { clickButton, clickLink, hasButton, isDisabled, outline } from "./screen";
+import { clickButton, clickLink, hasButton, isDisabled, outline, taskLinks } from "./screen";
 
 const TODAY = "2026-12-25";
 const DATE = "2026-12-24";
@@ -23,6 +23,7 @@ const full: DayReport = {
   lists: [
     {
       listId: 1,
+      shortId: "l1",
       name: "Покупки",
       tasks: [
         {
@@ -40,6 +41,7 @@ const full: DayReport = {
     },
     {
       listId: 2,
+      shortId: "l2",
       name: "Ремонт",
       tasks: [
         { shortId: "c", title: "Стены", closed: true, closedAt: null, subtasks: [{ text: "Краска", closedAt: at(0) }] },
@@ -284,10 +286,21 @@ describe("отчёт", () => {
     expect(view.element.querySelector("[role=alert]")).toBeNull();
   });
 
+  test("название задачи открывает её в Zenkit в новой вкладке, подзадачи — без ссылок", () => {
+    ready(full);
+    expect(taskLinks(view.element)).toEqual([
+      ["Продукты", "https://todo.zenkit.com/i/l1/a"],
+      ["Подарок", "https://todo.zenkit.com/i/l1/b"],
+      ["Стены", "https://todo.zenkit.com/i/l2/c"],
+    ]);
+    const link = view.element.querySelector<HTMLAnchorElement>(".list a")!;
+    expect([link.target, link.rel]).toEqual(["_blank", "noopener noreferrer"]);
+  });
+
   test("HTML в названиях выводится как текст", () => {
     const html = "<img src=x onerror=alert(1)>";
     const task = { shortId: "x", title: html, closed: true, closedAt: at(1), subtasks: [{ text: html, closedAt: at(1) }] };
-    ready({ ...empty, lists: [{ listId: 1, name: html, tasks: [task] }], failedLists: [html] });
+    ready({ ...empty, lists: [{ listId: 1, shortId: "l1", name: html, tasks: [task] }], failedLists: [html] });
     expect(view.element.querySelector("img")).toBeNull();
     expect(text()?.split(html)).toHaveLength(5);
   });

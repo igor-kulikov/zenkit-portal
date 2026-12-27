@@ -35,6 +35,22 @@ export function screenLink(text: string, route: ScreenRoute, navigate: Navigate)
   return element;
 }
 
+/**
+ * Название задачи со ссылкой на неё в Zenkit To Do. Ссылка открывается в новой вкладке, чтобы
+ * загруженный отчёт остался на экране.
+ */
+export const taskLink = (title: string, listShortId: string, taskShortId: string): HTMLAnchorElement =>
+  el(
+    "a",
+    {
+      className: "title",
+      href: `https://todo.zenkit.com/i/${encodeURIComponent(listShortId)}/${encodeURIComponent(taskShortId)}`,
+      target: "_blank",
+      rel: "noopener noreferrer",
+    },
+    title,
+  );
+
 /** Сообщение об ошибке; программа чтения с экрана произносит его сразу. */
 export const alertBox = (...children: readonly Child[]): HTMLElement =>
   el("div", { className: "alert", role: "alert" }, ...children);
