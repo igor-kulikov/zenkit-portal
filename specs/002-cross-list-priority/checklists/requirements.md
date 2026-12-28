@@ -13,8 +13,8 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
-- [ ] Requirements are testable and unambiguous
+- [x] No [NEEDS CLARIFICATION] markers remain
+- [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
 - [x] All acceptance scenarios are defined
@@ -24,7 +24,7 @@
 
 ## Feature Readiness
 
-- [ ] All functional requirements have clear acceptance criteria
+- [x] All functional requirements have clear acceptance criteria
 - [x] User scenarios cover primary flows
 - [x] Feature meets measurable outcomes defined in Success Criteria
 - [x] No implementation details leak into specification
@@ -32,4 +32,5 @@
 ## Notes
 
 - Items marked incomplete require spec updates before `/speckit-clarify` or `/speckit-plan`
-- Три невыполненных пункта ждут решений пользователя: где хранится общая очередь (FR-009) и как она соотносится с порядком в списке (FR-011).
+- Решения пользователя от 2026-12-28: порядок хранится в пользовательском поле задачи в Zenkit (FR-009), общая очередь и порядок в списке независимы (FR-011).
+- Выполнимость FR-009 зависит от проверки на реальной учётной записи: [spec.md](../spec.md), раздел «Что проверить до планирования».
