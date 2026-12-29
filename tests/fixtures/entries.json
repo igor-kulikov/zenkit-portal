@@ -1,7 +1,10 @@
 [
   {
+    "id": 501,
     "shortId": "t-food",
     "listId": 10,
+    "sortOrder": "-3",
+    "00000000-0000-4000-8000-000000000010_number": 2000,
     "displayString": "Продукты на неделю",
     "stage-uuid_categories": [1000],
     "checklists": [
@@ -17,15 +20,21 @@
     ]
   },
   {
+    "id": 502,
     "shortId": "t-gift",
     "listId": 10,
+    "sortOrder": "-2",
+    "00000000-0000-4000-8000-000000000010_number": 1500,
     "displayString": "Подарок на день рождения",
     "stage-uuid_categories": [1001],
     "checklists": []
   },
   {
+    "id": 503,
     "shortId": "t-old",
     "listId": 10,
+    "sortOrder": "-1",
+    "00000000-0000-4000-8000-000000000010_number": null,
     "displayString": "Список из старого приложения",
     "stage-uuid_categories": [1001],
     "checklists": [
@@ -40,22 +49,30 @@
     ]
   },
   {
+    "id": 511,
     "shortId": "t-paint-new",
     "listId": 11,
+    "sortOrder": "1",
+    "00000000-0000-4000-8000-000000000011_number": null,
     "displayString": "Покрасить стены в прихожей и коридоре, а потом проверить, что краска легла ровно, без разводов и пропущенных углов у водонагревателяустановленногонадраковиной",
     "stage-uuid_categories": [1001],
     "checklists": [{ "uuid": "cl-paint", "items": [{ "text": "Купить краску", "checked": true }] }]
   },
   {
+    "id": 512,
     "shortId": "t-html",
     "listId": 11,
+    "sortOrder": "2",
+    "00000000-0000-4000-8000-000000000011_number": null,
     "displayString": "<img src=x onerror=alert(1)> Повесить полку",
     "stage-uuid_categories": [1001],
     "checklists": []
   },
   {
+    "id": 521,
     "shortId": "t-report",
     "listId": 20,
+    "sortOrder": "1",
     "displayString": "Подготовить презентацию",
     "stage-uuid_categories": [],
     "checklists": [{ "uuid": "cl-report", "items": [] }]

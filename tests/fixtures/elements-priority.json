@@ -1,0 +1,44 @@
+[
+  {
+    "id": 99,
+    "uuid": "title-uuid",
+    "name": "Title",
+    "resourceRole": "title",
+    "elementcategory": 1,
+    "elementData": {}
+  },
+  {
+    "id": 100,
+    "uuid": "stage-uuid",
+    "name": "Stage",
+    "resourceRole": "stage",
+    "elementcategory": 6,
+    "elementData": {
+      "predefinedCategories": [
+        {
+          "id": 1000,
+          "name": "Готово",
+          "resourceRole": "todo"
+        },
+        {
+          "id": 1001,
+          "name": "К выполнению",
+          "resourceRole": "done"
+        },
+        {
+          "id": 1002,
+          "name": "В работе",
+          "resourceRole": null
+        }
+      ]
+    }
+  },
+  {
+    "id": 101,
+    "uuid": "00000000-0000-4000-8000-000000000010",
+    "name": "Сквозной приоритет",
+    "resourceRole": null,
+    "elementcategory": 2,
+    "elementData": {}
+  }
+]

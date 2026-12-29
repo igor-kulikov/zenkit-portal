@@ -1,0 +1,81 @@
+[
+  {
+    "id": 504,
+    "shortId": "t-coffee",
+    "listId": 10,
+    "displayString": "Купить кофе в зёрнах",
+    "sortOrder": "-4",
+    "stage-uuid_categories": [1000],
+    "checklists": [],
+    "00000000-0000-4000-8000-000000000010_number": null
+  },
+  {
+    "id": 505,
+    "shortId": "t-lamp",
+    "listId": 10,
+    "displayString": "Лампочки для кухни",
+    "sortOrder": "-0.5",
+    "stage-uuid_categories": [1000],
+    "checklists": [],
+    "00000000-0000-4000-8000-000000000010_number": 4000
+  },
+  {
+    "id": 513,
+    "shortId": "t-tile",
+    "listId": 11,
+    "displayString": "Выбрать плитку",
+    "sortOrder": "0",
+    "stage-uuid_categories": [1000],
+    "checklists": [],
+    "00000000-0000-4000-8000-000000000011_number": 1000
+  },
+  {
+    "id": 514,
+    "shortId": "t-door",
+    "listId": 11,
+    "displayString": "Починить дверь, которая не закрывается",
+    "sortOrder": "3",
+    "stage-uuid_categories": [1000],
+    "checklists": [],
+    "00000000-0000-4000-8000-000000000011_number": null
+  },
+  {
+    "id": 522,
+    "shortId": "t-slides",
+    "listId": 20,
+    "displayString": "Отрепетировать доклад",
+    "sortOrder": "-1",
+    "stage-uuid_categories": [1000],
+    "checklists": []
+  },
+  {
+    "id": 531,
+    "shortId": "t-seeds",
+    "listId": 30,
+    "displayString": "Заказать семена",
+    "sortOrder": "1",
+    "stage-uuid_categories": [1000],
+    "checklists": [],
+    "00000000-0000-4000-8000-000000000030_text": ""
+  },
+  {
+    "id": 541,
+    "shortId": "t-contract",
+    "listId": 40,
+    "displayString": "Подписать договор аренды",
+    "sortOrder": "1",
+    "stage-uuid_categories": [1000],
+    "checklists": [],
+    "00000000-0000-4000-8000-000000000040_number": 3000
+  },
+  {
+    "id": 542,
+    "shortId": "t-invoice",
+    "listId": 40,
+    "displayString": "Отправить счёт",
+    "sortOrder": "2",
+    "stage-uuid_categories": [1000],
+    "checklists": [],
+    "00000000-0000-4000-8000-000000000040_number": null
+  }
+]

@@ -1,0 +1,44 @@
+[
+  {
+    "id": 4,
+    "name": "Дача",
+    "resourceType": "folder",
+    "parentWorkspaceId": 1,
+    "sortOrder": 1,
+    "lists": [
+      {
+        "id": 30,
+        "sortOrder": null,
+        "shortId": "mno",
+        "name": "Огород",
+        "resourceType": "taskList",
+        "deprecated_at": null
+      }
+    ]
+  },
+  {
+    "id": 5,
+    "name": "Общие документы",
+    "resourceType": "workspace",
+    "parentWorkspaceId": null,
+    "sortOrder": 3,
+    "lists": []
+  },
+  {
+    "id": 6,
+    "name": "Клиенты",
+    "resourceType": "folder",
+    "parentWorkspaceId": 2,
+    "sortOrder": 1,
+    "lists": [
+      {
+        "id": 40,
+        "sortOrder": 1,
+        "shortId": "pqr",
+        "name": "Договоры",
+        "resourceType": "taskList",
+        "deprecated_at": null
+      }
+    ]
+  }
+]

@@ -2,19 +2,32 @@
   {
     "id": 1,
     "name": "Дом",
+    "resourceType": "folder",
+    "parentWorkspaceId": null,
+    "sortOrder": 1,
     "lists": [
-      { "id": 11, "shortId": "def", "name": "Ремонт", "resourceType": "taskList", "deprecated_at": null },
-      { "id": 10, "shortId": "abc", "name": "Покупки", "resourceType": "taskList", "deprecated_at": null },
-      { "id": 12, "shortId": "old", "name": "Архивный список", "resourceType": "taskList", "deprecated_at": "2025-01-01T00:00:00.000Z" }
+      { "id": 11, "sortOrder": 2, "shortId": "def", "name": "Ремонт", "resourceType": "taskList", "deprecated_at": null },
+      { "id": 10, "sortOrder": 1, "shortId": "abc", "name": "Покупки", "resourceType": "taskList", "deprecated_at": null },
+      { "id": 12, "sortOrder": 3, "shortId": "old", "name": "Архивный список", "resourceType": "taskList", "deprecated_at": "2025-01-01T00:00:00.000Z" }
     ]
   },
   {
     "id": 2,
     "name": "Работа",
+    "resourceType": "folder",
+    "parentWorkspaceId": null,
+    "sortOrder": 2,
     "lists": [
-      { "id": 20, "shortId": "ghi", "name": "Проект", "resourceType": "taskList", "deprecated_at": null },
-      { "id": 21, "shortId": "jkl", "name": "Таблица", "resourceType": "collection", "deprecated_at": null }
+      { "id": 20, "sortOrder": 1, "shortId": "ghi", "name": "Проект", "resourceType": "taskList", "deprecated_at": null },
+      { "id": 21, "sortOrder": 2, "shortId": "jkl", "name": "Таблица", "resourceType": "collection", "deprecated_at": null }
     ]
   },
-  { "id": 3, "name": "Пустая папка", "lists": [] }
+  {
+    "id": 3,
+    "name": "Пустая папка",
+    "resourceType": "folder",
+    "parentWorkspaceId": null,
+    "sortOrder": null,
+    "lists": []
+  }
 ]
