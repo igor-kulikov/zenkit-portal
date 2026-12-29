@@ -5,8 +5,9 @@ import { createApi } from "../../src/zenkit/api";
 import type { PriorityApi } from "../../src/zenkit/api";
 import { ZenkitError } from "../../src/zenkit/errors";
 import { createHttp } from "../../src/zenkit/http";
-import { createFakeZenkit, json, LISTS, WRONG_KEY } from "../fake/fakeZenkit";
+import { createFakeZenkit, json, LISTS, priorityUuid, WRONG_KEY } from "../fake/fakeZenkit";
 import type { Override } from "../fake/fakeZenkit";
+import elements from "../fixtures/elements.json";
 import { ids } from "../priorities/builders";
 
 const NOW = 100_000_000;
@@ -117,5 +118,171 @@ describe("сбои", () => {
     const { api } = setup();
     const broken = { ...api, listFields: vi.fn(async () => Promise.reject(new TypeError("ошибка в коде"))) };
     await expect(loadPriorities(broken, NOW)).rejects.toThrow(TypeError);
+  });
+});
+
+describe("поля списков хранятся в памяти", () => {
+  const MINUTE = 60_000;
+  const elementReads = (requests: string[]) => requests.filter((request) => request.endsWith("/elements"));
+
+  /** Первая загрузка выполнена; `again` загружает снова и возвращает данные вместе с прочитанными полями. */
+  async function loaded(override?: Override) {
+    const { zenkit, api, requests } = setup(override);
+    let last = await loadPriorities(api, NOW);
+    return {
+      zenkit,
+      first: last,
+      async again(now = NOW + MINUTE) {
+        requests.length = 0;
+        last = await loadPriorities(api, now, last.fields);
+        return { snapshot: last, reads: elementReads(requests), total: requests.length };
+      },
+    };
+  }
+  const entriesOf = (zenkit: { entries: Record<string, unknown>[] }, listId: number) =>
+    zenkit.entries.filter((entry) => entry.listId === listId);
+  const NEW_UUID = "33333333-3333-4333-8333-333333333333";
+
+  test("обновление без изменений: 3 запроса и по одному на список с нечисловым полем", async () => {
+    const { first, again } = await loaded();
+    const { snapshot, reads, total } = await again();
+    expect(reads).toEqual(["GET /lists/30/elements"]);
+    expect(total).toBe(4);
+    expect(snapshot).toEqual({
+      ...first,
+      loadedAt: NOW + MINUTE,
+      fields: new Map(first.fields).set(LISTS.garden, { ...first.fields.get(LISTS.garden)!, loadedAt: NOW + MINUTE }),
+    });
+  });
+
+  test("через 60 минут поля читаются заново", async () => {
+    const { again } = await loaded();
+    expect((await again(NOW + 60 * MINUTE)).reads).toHaveLength(1);
+    // Поля прочитаны час назад и ещё на миллисекунду раньше.
+    const late = await again(NOW + 60 * MINUTE + 1);
+    expect(late.reads).toHaveLength(5);
+    expect(late.snapshot.fields.get(LISTS.shopping)?.loadedAt).toBe(NOW + 60 * MINUTE + 1);
+  });
+
+  test("нет ключа этапа: поля этого списка прочитаны заново", async () => {
+    const { zenkit, again } = await loaded();
+    const stage = zenkit.elements.get(LISTS.repair)!.find(({ resourceRole }) => resourceRole === "stage")!;
+    stage.uuid = "new-stage-uuid";
+    for (const entry of entriesOf(zenkit, LISTS.repair)) {
+      entry["new-stage-uuid_categories"] = entry["stage-uuid_categories"];
+      delete entry["stage-uuid_categories"];
+    }
+    const { snapshot, reads } = await again();
+    expect(reads.toSorted()).toEqual(["GET /lists/11/elements", "GET /lists/30/elements"]);
+    expect(snapshot.failedLists).toEqual([]);
+    expect(ids(buildQueue(snapshot.tasks))).toBe("t-tile t-food t-contract t-lamp");
+  });
+
+  test("поле приоритета удалили в Zenkit", async () => {
+    const { zenkit, again } = await loaded();
+    const field = priorityUuid(LISTS.repair);
+    zenkit.elements.set(LISTS.repair, zenkit.elements.get(LISTS.repair)!.filter(({ uuid }) => uuid !== field));
+    entriesOf(zenkit, LISTS.repair).forEach((entry) => delete entry[`${field}_number`]);
+    const { snapshot, reads } = await again();
+    expect(reads).toContain("GET /lists/11/elements");
+    expect(snapshot.fields.get(LISTS.repair)?.priority).toBeNull();
+    expect(ids(buildQueue(snapshot.tasks))).toBe("t-food t-contract t-lamp");
+  });
+
+  test("поле приоритета создали в Zenkit", async () => {
+    const { zenkit, again } = await loaded();
+    zenkit.elements
+      .get(LISTS.project)!
+      .push({ id: 300, uuid: NEW_UUID, name: "Сквозной приоритет", resourceRole: null, elementcategory: 2, elementData: {} });
+    entriesOf(zenkit, LISTS.project).forEach((entry) => (entry[`${NEW_UUID}_number`] = 500));
+    const { snapshot } = await again();
+    expect(snapshot.fields.get(LISTS.project)?.priority).toBe(NEW_UUID);
+    expect(ids(buildQueue(snapshot.tasks))).toMatch(/^t-(report|slides) t-(report|slides) t-tile /);
+  });
+
+  test("нечисловое поле переименовали: видно сразу, хотя задачи прежние", async () => {
+    const { zenkit, again } = await loaded();
+    zenkit.elements.get(LISTS.garden)!.find(({ uuid }) => uuid === priorityUuid(LISTS.garden))!.name = "Важность";
+    expect((await again()).snapshot.fields.get(LISTS.garden)?.priority).toBeNull();
+    expect((await again()).reads).toEqual([]);
+  });
+
+  test("поля не сходятся и после перечитывания: список не загружен, повтор один", async () => {
+    const { zenkit, again } = await loaded();
+    entriesOf(zenkit, LISTS.repair).forEach((entry) => (entry[`${NEW_UUID}_number`] = 1));
+    const { snapshot, reads } = await again();
+    expect(reads.filter((request) => request.includes("/11/"))).toHaveLength(1);
+    expect(snapshot.failedLists).toEqual(["Ремонт"]);
+    expect(snapshot.fields.has(LISTS.repair)).toBe(false);
+  });
+
+  test("поля создали между чтением полей и задач: первая загрузка их перечитывает", async () => {
+    let reads = 0;
+    const { zenkit, api } = setup((path) => {
+      if (path === "/lists/20/elements" && reads++ === 0) {
+        return json(elements);
+      }
+      return undefined;
+    });
+    zenkit.elements
+      .get(LISTS.project)!
+      .push({ id: 300, uuid: NEW_UUID, name: "Сквозной приоритет", resourceRole: null, elementcategory: 2, elementData: {} });
+    entriesOf(zenkit, LISTS.project).forEach((entry) => (entry[`${NEW_UUID}_number`] = null));
+    const snapshot = await loadPriorities(api, NOW);
+    expect(reads).toBe(2);
+    expect(snapshot.failedLists).toEqual([]);
+    expect(snapshot.fields.get(LISTS.project)?.priority).toBe(NEW_UUID);
+  });
+});
+
+describe("задачи по спискам, если одним запросом прочитать не удалось", () => {
+  const ALL = "/users/me/entries";
+  const perList = (requests: string[]) => requests.filter((request) => request.endsWith("/entries/filter"));
+
+  test.each<[string, () => Response]>([
+    ["400", () => json({}, 400)],
+    ["403", () => json({}, 403)],
+    ["404", () => json({}, 404)],
+    ["ответ другого вида", () => json([])],
+    ["задача без списка", () => json({ listEntries: [{ shortId: "t" }], thereAreMoreResults: false })],
+  ])("%s", async (_name, reply) => {
+    const { api, requests } = setup((path) => (path === ALL ? reply() : undefined));
+    const expected = await loadPriorities(setup().api, NOW);
+    const snapshot = await loadPriorities(api, NOW);
+    expect(perList(requests)).toHaveLength(5);
+    expect(ids(buildQueue(snapshot.tasks))).toBe(ids(buildQueue(expected.tasks)));
+    expect(snapshot.tasks).toHaveLength(expected.tasks.length);
+    expect(snapshot.closedTasks).toEqual(expected.closedTasks);
+    expect(snapshot.failedLists).toEqual([]);
+  });
+
+  test("один недоступный список не мешает остальным", async () => {
+    const { api } = setup(fail(/^\/(users\/me\/entries|lists\/11\/entries\/filter)$/));
+    const snapshot = await loadPriorities(api, NOW);
+    expect(snapshot.failedLists).toEqual(["Ремонт"]);
+    expect(ids(buildQueue(snapshot.tasks))).toBe("t-food t-contract t-lamp");
+  });
+
+  test.each([
+    [429, "unavailable"],
+    [500, "unavailable"],
+    [503, "unavailable"],
+  ])("%s — ошибка всей загрузки", async (status, expected) => {
+    const { api, requests } = setup(fail(/^\/users\/me\/entries$/, status));
+    expect(await reason(loadPriorities(api, NOW))).toBe(expected);
+    expect(perList(requests)).toEqual([]);
+  });
+
+  test("нет связи — ошибка всей загрузки, даже если не прочитаны и поля", async () => {
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    const { api, requests } = setup((path) => {
+      if (path === ALL) {
+        throw new TypeError("Failed to fetch");
+      }
+      return fail(/\/elements$/)(path, "GET");
+    });
+    expect(await reason(loadPriorities(api, NOW))).toBe("offline");
+    expect(perList(requests)).toEqual([]);
+    vi.restoreAllMocks();
   });
 });

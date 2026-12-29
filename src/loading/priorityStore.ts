@@ -119,7 +119,7 @@ export function createPriorityStore({ api, clock, createUuid }: PriorityStoreOpt
     }
     update();
     try {
-      confirm(await loadPriorities(api, clock()));
+      confirm(await loadPriorities(api, clock(), confirmed?.fields));
     } catch (error) {
       loadError = reasonOf(error);
     }
@@ -257,8 +257,13 @@ export function createPriorityStore({ api, clock, createUuid }: PriorityStoreOpt
     if (closed) {
       return failed;
     }
+    const known = new Map(data().fields);
+    if (reason === "rejected") {
+      // Возможно, поля, в которое портал писал, больше нет.
+      known.delete(attempt.listId);
+    }
     try {
-      confirm(await loadPriorities(api, clock()));
+      confirm(await loadPriorities(api, clock(), known));
     } catch (error) {
       loadError = reasonOf(error) === "key-rejected" ? "key-rejected" : loadError;
       return failed;

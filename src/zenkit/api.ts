@@ -41,6 +41,8 @@ export interface PriorityApi {
   listFields(listId: number): Promise<Omit<ListFields, "loadedAt">>;
   /** Неразобранные задачи всех перечисленных списков: чтобы их разобрать, нужны поля списков. */
   allEntries(listIds: readonly number[]): Promise<unknown[]>;
+  /** То же для одного списка: на случай, если прочитать задачи одним запросом не удалось. */
+  entries(listId: number): Promise<unknown[]>;
   setPriority(target: PriorityValue): Promise<void>;
   /** Добавляет в список поле приоритета и возвращает поля списка. */
   addPriorityField(listId: number, uuid: string): Promise<Omit<ListFields, "loadedAt">>;
@@ -109,8 +111,7 @@ export function createApi(http: Http): Api & PriorityApi {
         const page = await http.post("/users/me/entries", { sources, skip, limit: ALL_ENTRIES_PAGE });
         const { listEntries, thereAreMoreResults } = entriesPage(page);
         for (const entry of listEntries) {
-          // Если во время загрузки порядок задач изменился, одна задача может прийти на двух страницах.
-          entries.set((entry as { shortId?: unknown } | null)?.shortId ?? entry, entry);
+          entries.set(entryKey(entry), entry);
         }
         if (!thereAreMoreResults || listEntries.length === 0) {
           return [...entries.values()];
@@ -118,6 +119,7 @@ export function createApi(http: Http): Api & PriorityApi {
         skip += listEntries.length;
       }
     },
+    entries: async (listId) => [...new Map((await rawTasks(listId)).map((entry) => [entryKey(entry), entry])).values()],
     async setPriority({ listId, shortId, field, value }) {
       const key = `${field}_number`;
       const reply = await http.put(`/lists/${listId}/entries/${shortId}`, { [key]: value });
@@ -131,6 +133,9 @@ export function createApi(http: Http): Api & PriorityApi {
     },
   };
 }
+
+/** Если во время загрузки порядок задач изменился, одна задача может прийти на двух страницах. */
+const entryKey = (entry: unknown): unknown => (entry as { shortId?: unknown } | null)?.shortId ?? entry;
 
 function entriesPage(raw: unknown): { listEntries: unknown[]; thereAreMoreResults: boolean } {
   const page = raw as { listEntries?: unknown; thereAreMoreResults?: unknown } | null;

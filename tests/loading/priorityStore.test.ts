@@ -99,6 +99,38 @@ describe("загрузка", () => {
   });
 });
 
+describe("поля списков", () => {
+  const elementReads = () => requests.filter((request) => request.endsWith("/elements"));
+
+  test("обновление читает заново только нечисловое поле", async () => {
+    await store.load();
+    expect(elementReads()).toEqual(["GET /lists/30/elements"]);
+  });
+
+  test("нечисловое поле переименовали: после «Обновить» добавление задачи создаёт поле", async () => {
+    zenkit.elements.get(LISTS.garden)!.find(({ uuid }) => uuid === priorityUuid(LISTS.garden))!.name = "Важность";
+    await store.load();
+    store.move(place("t-seeds", null));
+    await settled();
+    expect(store.state()).toMatchObject({ saving: "saved", failure: null });
+    expect(writes()).toEqual(["POST /lists/30/elements", "PUT /lists/30/entries/t-seeds"]);
+  });
+
+  test("после 404 на запись читаются поля этого списка", async () => {
+    override = (_path, method) => (isWrite(method) ? json({}, 404) : undefined);
+    store.move(place("t-lamp", null));
+    await settled();
+    expect(elementReads().toSorted()).toEqual(["GET /lists/10/elements", "GET /lists/30/elements"]);
+  });
+
+  test("после временного сбоя записи поля остальных списков не читаются", async () => {
+    override = (_path, method) => (isWrite(method) ? json({}, 503) : undefined);
+    store.move(place("t-lamp", null));
+    await settled();
+    expect(elementReads()).toEqual(["GET /lists/30/elements"]);
+  });
+});
+
 describe("сохранение", () => {
   test("новое место видно сразу, до ответа Zenkit", async () => {
     store.move(place("t-lamp", "t-tile"));
@@ -301,7 +333,11 @@ describe("сбой сохранения", () => {
       priority("t-food", LISTS.shopping, null);
       await store.load();
       override = (path, method) =>
-        isWrite(method) ? json({}, 503) : path === "/lists/40/elements" ? json({}, 404) : undefined;
+        isWrite(method)
+          ? json({}, 503)
+          : /^\/(users\/me\/entries|lists\/40\/entries\/filter)$/.test(path)
+            ? json({}, 404)
+            : undefined;
       store.move(place("t-lamp", "t-tile"));
       await settled();
       expect(store.state().failure).toMatchObject({ listName: "Договоры", unread: true });

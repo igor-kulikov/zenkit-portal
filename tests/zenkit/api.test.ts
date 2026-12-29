@@ -197,6 +197,14 @@ describe("экран приоритетов", () => {
     expect(http.post).toHaveBeenCalledOnce();
   });
 
+  test("задачи одного списка: повторная задача учтена один раз", async () => {
+    const page = Array.from({ length: 250 }, (_, i) => entry(`t${i}`));
+    const { api } = setup({ "/lists/10/entries/filter": [page, [entry("t249"), entry("last")]] });
+    const received = await api.entries(10);
+    expect(received).toHaveLength(251);
+    expect(received.at(-1)).toEqual(entry("last"));
+  });
+
   test.each([[[]], [null], [{ listEntries: [] }], [{ thereAreMoreResults: false }]])(
     "неожиданный ответ вместо задач: %j",
     async (reply) => {
