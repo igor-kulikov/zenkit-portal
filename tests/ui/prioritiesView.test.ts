@@ -277,6 +277,75 @@ describe("задача в очереди", () => {
     expect(options.onMove).not.toHaveBeenCalled();
   });
 
+  describe("щелчок сразу после ввода номера", () => {
+    /** Нажатие мыши: фокус уходит с поля между `mousedown` и `click`. */
+    const press = (target: HTMLElement, from: HTMLElement) => {
+      target.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      from.blur();
+    };
+    const typing = (index: number, value: string) => {
+      const input = numberOf(index);
+      input.focus();
+      input.value = value;
+      return input;
+    };
+
+    test("пока кнопка мыши нажата, строки не сдвигаются; сначала действует номер, затем нажатая кнопка", () => {
+      view.render(state());
+      const input = typing(1, "4");
+      press(control("Убрать: Задача b"), input);
+      expect(options.onMove).not.toHaveBeenCalled();
+      control("Убрать: Задача b").click();
+      expect(options.onMove.mock.calls).toEqual([
+        [{ kind: "place", task: "b", after: "d" }],
+        [{ kind: "remove", task: "b" }],
+      ]);
+    });
+
+    test("щелчка не последовало: номер действует после отпускания", () => {
+      vi.useFakeTimers();
+      view.render(state());
+      const input = typing(1, "4");
+      press(row(2), input);
+      expect(options.onMove).not.toHaveBeenCalled();
+      document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+      vi.runAllTimers();
+      expect(options.onMove).toHaveBeenCalledExactlyOnceWith({ kind: "place", task: "b", after: "d" });
+    });
+
+    test("вместо щелчка браузер начал перетаскивать ссылку", () => {
+      view.render(state());
+      const input = typing(1, "4");
+      press(row(2), input);
+      document.dispatchEvent(new Event("dragstart", { bubbles: true }));
+      expect(options.onMove).toHaveBeenCalledOnce();
+    });
+  });
+
+  test("недописанный номер и фокус остаются, когда строка переезжает", () => {
+    view.render(state());
+    const input = numberOf(1);
+    input.focus();
+    input.value = "7";
+    view.render(state([QUEUE[1]!, QUEUE[0]!, QUEUE[2]!, QUEUE[3]!]));
+    expect(document.activeElement).toBe(input);
+    expect(input.value).toBe("7");
+    expect(options.onMove).not.toHaveBeenCalled();
+  });
+
+  test("если фокус вернуть нельзя, поле снова показывает настоящий номер", () => {
+    view.render(state());
+    const input = numberOf(1);
+    input.focus();
+    input.value = "7";
+    view.render(state([QUEUE[1]!, QUEUE[0]!, QUEUE[2]!, QUEUE[3]!], WAITING, { loading: true }));
+    view.render(state());
+    input.focus();
+    input.blur();
+    expect(input.value).toBe("2");
+    expect(options.onMove).not.toHaveBeenCalled();
+  });
+
   test("после перемещения номера новые", () => {
     view.render(state([QUEUE[3]!, ...QUEUE.slice(0, 3)]));
     expect(queueLines().map((line) => line.slice(0, 5))).toEqual(["1 | З", "2 | К", "3 | З", "4 | З"]);

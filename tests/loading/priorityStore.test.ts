@@ -264,6 +264,50 @@ describe("сбой сохранения", () => {
     expect(waiting()).toContain("t-lamp");
   });
 
+  describe("последней записана не сама задача, а сосед, которого понадобилось сдвинуть", () => {
+    const priority = (shortId: string, listId: number, value: number | null) =>
+      (raw(shortId)[`${priorityUuid(listId)}_number`] = value);
+
+    beforeEach(async () => {
+      priority("t-tile", LISTS.repair, 1000);
+      priority("t-food", LISTS.shopping, 1001);
+      priority("t-lamp", LISTS.shopping, 2000);
+      priority("t-gift", LISTS.shopping, null);
+      priority("t-contract", LISTS.contracts, null);
+      await store.load();
+      requests.length = 0;
+    });
+
+    test("запись выполнена, ответ не пришёл: перемещение сохранено", async () => {
+      override = (path, method) =>
+        isWrite(method) ? loseReply(path, method, { [`${priorityUuid(LISTS.shopping)}_number`]: 3000 }) : undefined;
+      store.move(place("t-lamp", "t-tile"));
+      await settled();
+      expect(new Set(writes())).toEqual(new Set(["PUT /lists/10/entries/t-food"]));
+      expect(store.state()).toMatchObject({ saving: "saved", failure: null });
+      expect(queue()).toBe("t-tile t-lamp t-food");
+    });
+
+    test("запись не выполнена: сбой", async () => {
+      override = (_path, method) => (isWrite(method) ? json({}, 503) : undefined);
+      store.move(place("t-lamp", "t-tile"));
+      await settled();
+      expect(store.state().failure).toMatchObject({ reason: "unavailable", unread: false });
+      expect(queue()).toBe("t-tile t-food t-lamp");
+    });
+
+    test("список соседа после этого не загрузился: выполнена ли запись, неизвестно", async () => {
+      priority("t-contract", LISTS.contracts, 1001);
+      priority("t-food", LISTS.shopping, null);
+      await store.load();
+      override = (path, method) =>
+        isWrite(method) ? json({}, 503) : path === "/lists/40/elements" ? json({}, 404) : undefined;
+      store.move(place("t-lamp", "t-tile"));
+      await settled();
+      expect(store.state().failure).toMatchObject({ listName: "Договоры", unread: true });
+    });
+  });
+
   test("прочитать заново тоже не удалось: остаются подтверждённые значения", async () => {
     override = () => json({}, 503);
     store.move(place("t-lamp", null));

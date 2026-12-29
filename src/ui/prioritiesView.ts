@@ -46,6 +46,10 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
   let deferred: PriorityState | null = null;
   /** Браузер может сообщить о потере фокуса, когда портал сам переставляет строку. */
   let rendering = false;
+  /** Идёт событие `mousedown`: сразу после него фокус уйдёт с поля номера. */
+  let pressing = false;
+  /** Введённый номер, который подействует после отпускания кнопки мыши. */
+  let postponed: (() => void) | null = null;
 
   const title = el("h1", {}, "Приоритизация задач");
   const time = el("span");
@@ -81,6 +85,40 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
     screenLink("Ключ Zenkit", { view: "settings" }, navigate),
   );
   const element = el("section", { className: "screen priorities" });
+
+  element.addEventListener(
+    "mousedown",
+    () => {
+      pressing = true;
+      setTimeout(() => (pressing = false));
+    },
+    true,
+  );
+  element.addEventListener("click", applyPostponed, true);
+
+  /**
+   * Откладывает действие до щелчка. Иначе строки сдвинулись бы, пока кнопка мыши нажата, и щелчок не попал бы
+   * туда, куда целился пользователь.
+   */
+  function postpone(action: () => void): void {
+    postponed = action;
+    document.addEventListener("mouseup", afterRelease, { once: true });
+    // Если начать тянуть ссылку, `mouseup` не придёт.
+    document.addEventListener("dragstart", applyPostponed, { once: true });
+  }
+
+  /** Щелчок приходит сразу после `mouseup` и должен успеть раньше. */
+  function afterRelease(): void {
+    setTimeout(applyPostponed);
+  }
+
+  function applyPostponed(): void {
+    const action = postponed;
+    postponed = null;
+    document.removeEventListener("mouseup", afterRelease);
+    document.removeEventListener("dragstart", applyPostponed);
+    action?.();
+  }
 
   const drag = createDrag({
     area: queueColumn,
@@ -144,10 +182,18 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
         return;
       }
       const typed = number.value.trim();
-      const target = /^\d+$/.test(typed) ? Math.min(Number(typed), queue.length) : 0;
+      const place = /^\d+$/.test(typed) ? Number(typed) : 0;
       showNumber();
-      if (target >= 1 && target !== index + 1 && !disabled) {
-        placeAt(target - 1);
+      const apply = () => {
+        const target = Math.min(place, queue.length);
+        if (target >= 1 && target !== index + 1 && !disabled) {
+          placeAt(target - 1);
+        }
+      };
+      if (pressing) {
+        postpone(apply);
+      } else {
+        apply();
       }
     };
     number.addEventListener("keydown", (event) => {
@@ -171,6 +217,12 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
 
     return {
       element: row,
+      /** Убирает недописанный номер, если поле потеряло фокус при обновлении экрана. */
+      forgetTyped() {
+        if (number !== document.activeElement && number.value !== shownNumber) {
+          showNumber();
+        }
+      },
       update(next: OpenTask, position: number) {
         task = next;
         index = position;
@@ -275,6 +327,7 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
     }
     deferred = null;
     rendering = true;
+    const focused = document.activeElement;
     const { snapshot } = state;
     queue = state.queue;
     disabled = state.loading;
@@ -298,6 +351,11 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
       element,
       snapshot === null ? [title, notices, links] : [title, status, notices, mainContent(state, snapshot), links, toast],
     );
+    // Строка, которую переставили, теряет фокус.
+    if (focused instanceof HTMLElement && focused !== document.activeElement && element.contains(focused)) {
+      focused.focus({ preventScroll: true });
+    }
+    queue.forEach(({ shortId }) => queueRows.take(shortId).forgetTyped());
     rendering = false;
   }
 

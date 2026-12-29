@@ -263,14 +263,19 @@ export function createPriorityStore({ api, clock, createUuid }: PriorityStoreOpt
       loadError = reasonOf(error) === "key-rejected" ? "key-rejected" : loadError;
       return failed;
     }
-    if (!data().fields.has(item.listId)) {
+    const { tasks, closedTasks, fields } = data();
+    if (!fields.has(item.listId) || !fields.has(attempt.listId)) {
       return failed;
     }
-    const task = data().tasks.find(({ shortId }) => shortId === item.move.task);
+    const task = tasks.find(({ shortId }) => shortId === item.move.task);
     if (task === undefined) {
       return { ...failed, reason: "gone" as const, unread: false };
     }
-    const saved = attempt.write?.shortId === task.shortId && attempt.write.value === task.priority;
+    // Последней могла быть записана соседняя задача, если перемещаемой новое значение не понадобилось.
+    const saved =
+      (attempt.write?.shortId === task.shortId && attempt.write.value === task.priority) ||
+      (item.move.kind === "place" &&
+        placementWrites(buildQueue(tasks), closedTasks, task.shortId, item.move.after).length === 0);
     return saved ? null : { ...failed, unread: false };
   }
 
