@@ -83,16 +83,21 @@ interface Entries {
   readonly failed: readonly TaskList[];
 }
 
-async function loadFolders(api: Api): Promise<Folder[]> {
-  const [key, folders] = await Promise.allSettled([api.checkKey(), api.folders()]);
-  // Сначала ключ: с неверным ключом перечень папок приходит пустым, но без ошибки.
-  if (key.status === "rejected") {
-    throw key.reason;
+const loadFolders = async (api: Api): Promise<Folder[]> => (await keyFirst(api.checkKey(), api.folders()))[1];
+
+/**
+ * Ждёт проверку ключа и перечень папок. Ошибка ключа важнее: с неверным ключом перечень папок приходит пустым,
+ * но без ошибки.
+ */
+export async function keyFirst<Key, Folders>(key: Promise<Key>, folders: Promise<Folders>): Promise<[Key, Folders]> {
+  const [checked, loaded] = await Promise.allSettled([key, folders]);
+  if (checked.status === "rejected") {
+    throw checked.reason;
   }
-  if (folders.status === "rejected") {
-    throw folders.reason;
+  if (loaded.status === "rejected") {
+    throw loaded.reason;
   }
-  return folders.value;
+  return [checked.value, loaded.value];
 }
 
 async function loadFeeds(
@@ -143,7 +148,7 @@ function snapshot(parts: {
 }
 
 /** Выполняет `load` для всех элементов сразу. Сбои Zenkit собирает, ошибки в коде портала пропускает дальше. */
-async function settle<Item, Value>(
+export async function settle<Item, Value>(
   items: readonly Item[],
   load: (item: Item) => Promise<Value>,
 ): Promise<{ values: Value[]; failed: Item[]; firstError: ZenkitError | undefined }> {

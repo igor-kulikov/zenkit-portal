@@ -1,6 +1,8 @@
 import { describe, expect, test, vi } from "vitest";
 import { createApi } from "../../src/zenkit/api";
 import type { Http } from "../../src/zenkit/http";
+import { priorityUuid } from "../fake/fakeZenkit";
+import elementsWithPriority from "../fixtures/elements-priority.json";
 import elements from "../fixtures/elements.json";
 
 const DAY = Date.UTC(2026, 11, 25);
@@ -143,4 +145,83 @@ test("папки и проверка ключа", async () => {
   await expect(api.folders()).resolves.toEqual([{ id: 1, name: "Дом", lists: [] }]);
   await api.checkKey();
   expect(http.checkKey).toHaveBeenCalledOnce();
+});
+
+describe("экран приоритетов", () => {
+  const ENTRIES = "/users/me/entries";
+  const FIELD = priorityUuid(10);
+  const entries = (thereAreMoreResults: boolean, ...listEntries: unknown[]) => ({
+    filteredTotal: 99,
+    thereAreMoreResults,
+    listEntries,
+  });
+
+  test("порядок папок, папки и поля списка", async () => {
+    const { api } = setup({
+      "/users/me/workspacesWithLists": [
+        [{ id: 1, name: "Дом", resourceType: "folder", parentWorkspaceId: null, sortOrder: 5, lists: [] }],
+      ],
+      "/lists/10/elements": [elementsWithPriority],
+    });
+    await expect(api.folderOrder()).resolves.toEqual([2, 1]);
+    await expect(api.todoFolders()).resolves.toMatchObject([{ id: 1, parentId: null, isFolder: true, sortOrder: 5 }]);
+    await expect(api.listFields(10)).resolves.toMatchObject({ priority: FIELD });
+  });
+
+  test("задачи всех списков одним запросом", async () => {
+    const { http, api } = setup({ [ENTRIES]: [entries(false, entry("a"), entry("b"))] });
+    await expect(api.allEntries([10, 11])).resolves.toEqual([entry("a"), entry("b")]);
+    expect(http.post.mock.calls).toEqual([
+      [ENTRIES, { sources: [{ listId: 10, filter: {} }, { listId: 11, filter: {} }], skip: 0, limit: 10_000 }],
+    ]);
+  });
+
+  test("без списков запрос задач не отправляется", async () => {
+    const { http, api } = setup({});
+    await expect(api.allEntries([])).resolves.toEqual([]);
+    expect(http.post).not.toHaveBeenCalled();
+  });
+
+  test("следующая страница сдвинута на число полученных задач, повторная задача учтена один раз", async () => {
+    const { http, api } = setup({
+      [ENTRIES]: [entries(true, entry("a"), entry("b")), entries(true, entry("b"), entry("c"), entry("d")), entries(false)],
+    });
+    const received = await api.allEntries([10]);
+    expect(received.map((item) => (item as { shortId: string }).shortId)).toEqual(["a", "b", "c", "d"]);
+    expect(http.post.mock.calls.map((call) => (call[1] as { skip: number }).skip)).toEqual([0, 2, 5]);
+  });
+
+  test("пустая страница завершает загрузку, даже если обещаны следующие", async () => {
+    const { http, api } = setup({ [ENTRIES]: [entries(true)] });
+    await expect(api.allEntries([10])).resolves.toEqual([]);
+    expect(http.post).toHaveBeenCalledOnce();
+  });
+
+  test.each([[[]], [null], [{ listEntries: [] }], [{ thereAreMoreResults: false }]])(
+    "неожиданный ответ вместо задач: %j",
+    async (reply) => {
+      const { api } = setup({ [ENTRIES]: [reply] });
+      await expect(api.allEntries([10])).rejects.toMatchObject({ reason: "unexpected" });
+    },
+  );
+
+  test.each([1500, 0, null])("значение %s записывается в поле задачи", async (value) => {
+    const { http, api } = setup({ "/lists/10/entries/a": [{ ...entry("a"), [`${FIELD}_number`]: value }] });
+    await api.setPriority({ listId: 10, shortId: "a", field: FIELD, value });
+    expect(http.put.mock.calls).toEqual([["/lists/10/entries/a", { [`${FIELD}_number`]: value }]]);
+  });
+
+  test.each([[{ [`${FIELD}_number`]: 1 }], [{}], [null], [[]]])("в ответе на запись другое: %j", async (reply) => {
+    const { api } = setup({ "/lists/10/entries/a": [reply] });
+    const written = api.setPriority({ listId: 10, shortId: "a", field: FIELD, value: 1500 });
+    await expect(written).rejects.toMatchObject({ reason: "unexpected" });
+  });
+
+  test("поле приоритета добавляется в список", async () => {
+    const { http, api } = setup({ "/lists/10/elements": [elementsWithPriority] });
+    await expect(api.addPriorityField(10, FIELD)).resolves.toMatchObject({ priority: FIELD });
+    expect(http.post.mock.calls).toEqual([
+      ["/lists/10/elements", [{ uuid: FIELD, name: "Сквозной приоритет", elementcategory: 2, elementData: {} }]],
+    ]);
+  });
 });
