@@ -85,3 +85,87 @@ test("отчёт загружается с приоритетом экрана, 
   await session.cache.all();
   expect([...priorities]).toEqual(["history"]);
 });
+
+test("отчёт и приоритеты загружаются отдельно, но через один общий лимит", async () => {
+  const scheduler = createScheduler();
+  const priorities: Priority[] = [];
+  const requests: string[] = [];
+  const session = createSession({
+    apiKey: "key",
+    fetch: fakeZenkit((path) => {
+      requests.push(path);
+      return undefined;
+    }),
+    clock,
+    scheduler: {
+      run(action, priority, signal) {
+        priorities.push(priority);
+        return scheduler.run(action, priority, signal);
+      },
+    },
+  });
+  await session.cache.since(FAKE_NOW);
+  expect(requests).not.toContain("/users/me/entries");
+  expect(session.priorities.state().snapshot).toBeNull();
+
+  requests.length = 0;
+  priorities.length = 0;
+  await session.priorities.load();
+  expect(requests).toHaveLength(8);
+  expect(priorities).toEqual(Array(8).fill("screen"));
+  // Данные отчёта остались.
+  await session.cache.since(FAKE_NOW);
+  expect(requests).toHaveLength(8);
+});
+
+test("закрытие прерывает загрузку приоритетов", async () => {
+  const signals: AbortSignal[] = [];
+  const session = createSession({
+    apiKey: "key",
+    clock,
+    scheduler: createScheduler(),
+    fetch: (_url, init) =>
+      new Promise((_resolve, reject) => {
+        signals.push(init!.signal!);
+        init!.signal!.addEventListener("abort", () => reject(new Error("aborted")));
+      }),
+  });
+  const listener = vi.fn();
+  session.priorities.subscribe(listener);
+  const loading = session.priorities.load();
+  await Promise.resolve();
+  listener.mockClear();
+  session.close();
+  await loading;
+  expect(signals).toHaveLength(2);
+  expect(signals.every((signal) => signal.aborted)).toBe(true);
+  expect(listener).not.toHaveBeenCalled();
+});
+
+test("закрытие прерывает запись, и она не повторяется", async () => {
+  const writes: AbortSignal[] = [];
+  const answer = fakeZenkit();
+  const session = createSession({
+    apiKey: "key",
+    clock,
+    scheduler: createScheduler(),
+    fetch: (url, init) =>
+      init?.method === "PUT"
+        ? new Promise((_resolve, reject) => {
+            writes.push(init.signal!);
+            init.signal!.addEventListener("abort", () => reject(new Error("aborted")));
+          })
+        : answer(url, init),
+  });
+  await session.priorities.load();
+  session.priorities.move({ kind: "remove", task: "t-lamp" });
+  session.priorities.move({ kind: "remove", task: "t-food" });
+  await vi.waitFor(() => expect(writes).toHaveLength(1));
+  const listener = vi.fn();
+  session.priorities.subscribe(listener);
+  session.close();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(writes).toHaveLength(1);
+  expect(writes[0]!.aborted).toBe(true);
+  expect(listener).not.toHaveBeenCalled();
+});
