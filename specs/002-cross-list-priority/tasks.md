@@ -122,7 +122,7 @@
 
 **Purpose**: документы, проверка на настоящих данных и публикация.
 
-- [ ] T033 [P] Обновить `README.md`, `specs/001-closed-tasks-report/spec.md`, `specs/001-closed-tasks-report/quickstart.md`, `specs/001-closed-tasks-report/research.md`, `specs/001-closed-tasks-report/contracts/zenkit-api.md` и `specs/001-closed-tasks-report/contracts/web-ui.md` по plan.md, раздел «Документы, которые меняются вместе с кодом»
+- [X] T033 [P] Обновить `README.md`, `specs/001-closed-tasks-report/spec.md`, `specs/001-closed-tasks-report/quickstart.md`, `specs/001-closed-tasks-report/research.md`, `specs/001-closed-tasks-report/contracts/zenkit-api.md` и `specs/001-closed-tasks-report/contracts/web-ui.md` по plan.md, раздел «Документы, которые меняются вместе с кодом»
 - [ ] T034 Проверить перед публикацией: в `dist/`, `tests/fixtures/`, `specs/` и истории ветки нет ключа, названий списков и задач из учётной записи (поиск печатает только число совпадений). Для поиска названий нужен ключ: в среде без ключа об этом сообщить владельцу и передать запуск ему, как в T022. Проверить также, что запись в Zenkit отправляют только `setPriority` и `addPriorityField` из `src/zenkit/api.ts`
 - [ ] T035 Вручную: на компьютере собрать портал (`npm run build`, `npm run preview`) и выполнить проверки 1–18 из `specs/002-cross-list-priority/quickstart.md` на пяти тестовых списках. О расхождениях сообщить исполнителю
 - [ ] T036 С разрешения владельца слить ветку в `master` и опубликовать портал по `README.md`, раздел «Публикация новой версии». Проверить, что по адресу портала без ключа виден только экран ключа
