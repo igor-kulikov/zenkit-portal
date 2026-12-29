@@ -70,21 +70,26 @@ const parseList = (list: Json, folderId: number): TaskList => ({
   folderId,
 });
 
-export function parseStage(raw: unknown): Stage {
+export const parseStage = (raw: unknown): Stage => parseStages(raw).stage;
+
+/** Поле этапа и `id` всех этапов списка. */
+function parseStages(raw: unknown): { stage: Stage; knownStages: Set<unknown> } {
   const element = array(raw, "поля списка")
     .map((item) => object(item, "поле списка"))
     .find((item) => item.resourceRole === "stage");
   if (element === undefined) {
     throw unexpected("поле с ролью stage");
   }
-  const doneIds = array(object(element.elementData, "elementData").predefinedCategories, "predefinedCategories")
-    .map((item) => object(item, "этап"))
-    .filter((category) => category.resourceRole === "done")
-    .map((category) => number(category, "id"));
+  const { predefinedCategories } = object(element.elementData, "elementData");
+  const stages = array(predefinedCategories, "predefinedCategories").map((item) => object(item, "этап"));
+  const doneIds = stages.filter(({ resourceRole }) => resourceRole === "done").map((category) => number(category, "id"));
   if (doneIds.length === 0) {
     throw unexpected("этап с ролью done");
   }
-  return { field: `${string(element, "uuid")}_categories`, doneIds: new Set(doneIds) };
+  return {
+    stage: { field: `${string(element, "uuid")}_categories`, doneIds: new Set(doneIds) },
+    knownStages: new Set(stages.map(({ id }) => id)),
+  };
 }
 
 /** Категория числового поля. */
@@ -97,7 +102,7 @@ export function parseListFields(raw: unknown): Omit<ListFields, "loadedAt"> {
   // На всех устройствах выбирается одно и то же поле, даже если их несколько.
   const [priority] = named.filter(isNumber).sort((a, b) => number(a, "id") - number(b, "id"));
   return {
-    stage: parseStage(raw),
+    ...parseStages(raw),
     priority: priority !== undefined ? string(priority, "uuid") : named.length > 0 ? "wrong-type" : null,
     knownFields: new Set(elements.map((element) => string(element, "uuid"))),
   };
@@ -109,6 +114,8 @@ export interface PriorityTasks {
   readonly closed: readonly ClosedTask[];
   /** Задачи не сходятся с полями списка: поля изменились, их нужно прочитать заново. */
   readonly stale: boolean;
+  /** У задачи есть этап, которого портал не знает: возможно, его добавили после чтения полей. */
+  readonly newStage: boolean;
 }
 
 const NUMBER_KEY = /^([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})_number$/i;
@@ -120,10 +127,11 @@ export function groupByList(raw: unknown): Map<number, unknown[]> {
 
 /** Задачи одного списка. */
 export function parsePriorityTasks(raw: unknown, fields: Omit<ListFields, "loadedAt">): PriorityTasks {
-  const { stage, priority, knownFields } = fields;
+  const { stage, priority, knownFields, knownStages } = fields;
   const priorityKey = priority === null || priority === "wrong-type" ? null : `${priority}_number`;
   const open: OpenTask[] = [];
   const closed: ClosedTask[] = [];
+  let newStage = false;
 
   for (const item of array(raw, "задачи")) {
     const task = object(item, "задача");
@@ -132,12 +140,14 @@ export function parsePriorityTasks(raw: unknown, fields: Omit<ListFields, "loade
       (priorityKey !== null && task[priorityKey] === undefined) ||
       Object.keys(task).some((key) => isUnknownNumber(key, knownFields))
     ) {
-      return { open: [], closed: [], stale: true };
+      return { open: [], closed: [], stale: true, newStage };
     }
     const shortId = string(task, "shortId");
     const listId = number(task, "listId");
     const value = priorityKey === null ? null : priorityValue(task[priorityKey]);
-    if (!array(task[stage.field], "этапы задачи").some((id) => stage.doneIds.has(id as number))) {
+    const stages = array(task[stage.field], "этапы задачи");
+    newStage ||= stages.some((id) => !knownStages.has(id));
+    if (!stages.some((id) => stage.doneIds.has(id as number))) {
       open.push({
         shortId,
         listId,
@@ -149,7 +159,7 @@ export function parsePriorityTasks(raw: unknown, fields: Omit<ListFields, "loade
       closed.push({ shortId, listId, priority: value });
     }
   }
-  return { open, closed, stale: false };
+  return { open, closed, stale: false, newStage };
 }
 
 function isUnknownNumber(key: string, knownFields: ReadonlySet<string>): boolean {

@@ -62,7 +62,8 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
     saving,
   );
   const notices = el("div", { className: "notices" });
-  const queueTitle = el("h2");
+  // Сюда переходит фокус, когда убрана последняя задача.
+  const queueTitle = el("h2", { tabIndex: -1 });
   const queueContent = el("div");
   const queueList = el("ol", { className: "queue" });
   const queueHint = el(
@@ -159,7 +160,11 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
     const placeAt = (target: number) =>
       onMove({ kind: "place", task: task.shortId, after: others()[target - 1]?.shortId ?? null });
     const action = (name: IconName, text: string, onClick: () => void) => {
-      const control = button("", onClick);
+      const control = button("", () => {
+        // Safari сам не ставит фокус на нажатую кнопку.
+        control.focus({ preventScroll: true });
+        onClick();
+      });
       control.append(icon(name));
       control.title = text;
       return { control, text };
@@ -202,6 +207,7 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
       }
     });
     number.addEventListener("blur", commit);
+    number.addEventListener("pointerdown", () => (number.inputMode = "numeric"));
 
     const handle = dragHandle();
     const text = el("div", { className: "task-text" });
@@ -217,6 +223,11 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
 
     return {
       element: row,
+      /** Экранная клавиатура появится, только когда пользователь сам нажмёт на поле. */
+      focusNumber() {
+        number.inputMode = "none";
+        number.focus({ preventScroll: true });
+      },
       /** Убирает недописанный номер, если поле потеряло фокус при обновлении экрана. */
       forgetTyped() {
         if (number !== document.activeElement && number.value !== shownNumber) {
@@ -320,6 +331,30 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
     return columns;
   }
 
+  /**
+   * Возвращает фокус, который потерялся при обновлении: строку переставили, кнопка отключилась или задача ушла из
+   * очереди. `before` — прежняя очередь.
+   */
+  function restoreFocus(focused: HTMLElement, before: readonly OpenTask[], index: number): void {
+    const isEnabled = !(focused as HTMLButtonElement).disabled;
+    if (isEnabled && element.contains(focused)) {
+      if (focused !== document.activeElement) {
+        focused.focus({ preventScroll: true });
+      }
+      return;
+    }
+    if (index < 0 || disabled) {
+      return;
+    }
+    const queued = new Set(queue.map(({ shortId }) => shortId));
+    const next = before.slice(index).find(({ shortId }) => queued.has(shortId));
+    if (next === undefined) {
+      queueTitle.focus({ preventScroll: true });
+    } else {
+      queueRows.take(next.shortId).focusNumber();
+    }
+  }
+
   function render(state: PriorityState): void {
     if (drag.isActive()) {
       deferred = state;
@@ -327,7 +362,10 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
     }
     deferred = null;
     rendering = true;
-    const focused = document.activeElement;
+    const before = queue;
+    const focused = element.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null;
+    const focusedIndex =
+      focused === null ? -1 : before.findIndex(({ shortId }) => queueRows.take(shortId).element.contains(focused));
     const { snapshot } = state;
     queue = state.queue;
     disabled = state.loading;
@@ -351,9 +389,8 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
       element,
       snapshot === null ? [title, notices, links] : [title, status, notices, mainContent(state, snapshot), links, toast],
     );
-    // Строка, которую переставили, теряет фокус.
-    if (focused instanceof HTMLElement && focused !== document.activeElement && element.contains(focused)) {
-      focused.focus({ preventScroll: true });
+    if (focused !== null) {
+      restoreFocus(focused, before, focusedIndex);
     }
     queue.forEach(({ shortId }) => queueRows.take(shortId).forgetTyped());
     rendering = false;

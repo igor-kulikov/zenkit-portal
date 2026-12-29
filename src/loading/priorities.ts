@@ -33,12 +33,14 @@ export async function loadPriorities(
 
   const entries = readEntries(api, lists);
   const loadList = async ({ id }: TodoList) => {
-    const [fields, raw] = await Promise.all([knownFields(id) ?? readFields(id), entries.then((read) => read(id))]);
+    const known = knownFields(id);
+    const [fields, raw] = await Promise.all([known ?? readFields(id), entries.then((read) => read(id))]);
     const tasks = parsePriorityTasks(raw, fields);
-    if (!tasks.stale) {
+    if (!tasks.stale && !(tasks.newStage && known !== null)) {
       return { id, fields, tasks };
     }
     const updated = await readFields(id);
+    // Этап, которого нет и среди новых полей, могли удалить: списку это не мешает.
     const reparsed = parsePriorityTasks(raw, updated);
     if (reparsed.stale) {
       throw new ZenkitError("unexpected", "Неожиданный ответ Zenkit: задачи не сходятся с полями списка");
@@ -76,10 +78,19 @@ async function readEntries(
     const byList = groupByList(await api.allEntries(lists.map(({ id }) => id)));
     return (listId) => byList.get(listId) ?? [];
   } catch (error) {
-    // При перегрузке и без связи запросы по спискам только добавили бы нагрузки.
-    if (error instanceof ZenkitError && (error.reason === "rejected" || error.reason === "unexpected")) {
-      return api.entries;
-    }
+    throwUnlessRefused(error);
+  }
+  const reads = new Map(lists.map(({ id }) => [id, api.entries(id)]));
+  await Promise.all([...reads.values()].map((read) => read.catch(throwUnlessRefused)));
+  return (listId) => reads.get(listId)!;
+}
+
+/**
+ * Пропускает дальше перегрузку и обрыв связи: это сбой всей загрузки. Иначе неполные данные заменили бы
+ * показанную очередь.
+ */
+function throwUnlessRefused(error: unknown): void {
+  if (!(error instanceof ZenkitError) || (error.reason !== "rejected" && error.reason !== "unexpected")) {
     throw error;
   }
 }

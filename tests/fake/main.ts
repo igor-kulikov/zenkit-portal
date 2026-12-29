@@ -1,7 +1,7 @@
 import "../../src/style.css";
 import { startApp } from "../../src/ui/app";
-import { FAKE_NOW, fakeZenkit, json, LISTS } from "./fakeZenkit";
-import type { Override } from "./fakeZenkit";
+import { createFakeZenkit, FAKE_NOW, json, LISTS, priorityUuid } from "./fakeZenkit";
+import type { FakeZenkit, Override } from "./fakeZenkit";
 
 /**
  * Состояние экрана выбирается в адресе после `#`, например `http://localhost:5174/?view=undated#partial`.
@@ -17,8 +17,32 @@ const states: Record<string, Override> = {
     method === "PUT" && path.startsWith(`/lists/${LISTS.shopping}/`) ? json({}, 403) : undefined,
 };
 
+/** Дополняет очередь до 30 задач из трёх списков; у некоторых длинные названия. */
+function fillQueue({ entries }: FakeZenkit): void {
+  const lists = [LISTS.shopping, LISTS.repair, LISTS.contracts];
+  for (let number = 5; number <= 30; number++) {
+    const listId = lists[number % 3]!;
+    const long = number % 7 === 0 ? ": сравнить цены в трёх магазинах и записать, где дешевле с доставкой" : "";
+    entries.push({
+      id: 1000 + number,
+      shortId: `t-long-${number}`,
+      listId,
+      displayString: `Задача номер ${number}${long}`,
+      sortOrder: String(100 + number),
+      "stage-uuid_categories": [1000],
+      checklists: [],
+      [`${priorityUuid(listId)}_number`]: number * 1000,
+    });
+  }
+}
+
+const zenkit = createFakeZenkit(states[location.hash]);
+if (location.hash === "#long") {
+  fillQueue(zenkit);
+}
+
 startApp({
   root: document.querySelector<HTMLElement>("#app")!,
-  fetch: fakeZenkit(states[location.hash]),
+  fetch: zenkit.fetch,
   clock: () => FAKE_NOW,
 });

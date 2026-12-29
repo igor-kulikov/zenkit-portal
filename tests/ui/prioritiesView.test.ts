@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { PriorityState, SaveFailure } from "../../src/loading/priorityStore";
-import type { OpenTask, PrioritySnapshot, TodoFolder, TodoList } from "../../src/priorities/model";
+import type { Move, OpenTask, PrioritySnapshot, TodoFolder, TodoList } from "../../src/priorities/model";
+import { applyMove } from "../../src/priorities/queue";
 import { createPrioritiesView } from "../../src/ui/prioritiesView";
 import type { PrioritiesView } from "../../src/ui/prioritiesView";
 import type { ZenkitErrorReason } from "../../src/zenkit/errors";
@@ -374,6 +375,97 @@ describe("задача в очереди", () => {
   test("после перемещения номера новые", () => {
     view.render(state([QUEUE[3]!, ...QUEUE.slice(0, 3)]));
     expect(queueLines().map((line) => line.slice(0, 5))).toEqual(["1 | З", "2 | К", "3 | З", "4 | З"]);
+  });
+});
+
+describe("фокус после действия", () => {
+  /** Как в портале: перемещение сразу видно на экране. */
+  const live = (initial: OpenTask[]) => {
+    let queue = initial;
+    options.onMove.mockImplementation((move: Move) => {
+      queue = applyMove(queue, [...queue, ...WAITING], move);
+      view.render(state(queue, WAITING, { saving: "saving" }));
+    });
+    view.render(state(queue));
+    return (fields: Partial<PriorityState>) => view.render(state(queue, WAITING, fields));
+  };
+  const focusedLabel = () => document.activeElement?.ariaLabel;
+  const queueHeading = () => view.element.querySelector(".queue-column h2");
+  const press = (label: string) => {
+    control(label).focus();
+    control(label).click();
+  };
+  afterEach(() => options.onMove.mockReset());
+
+  test("остаётся на той же кнопке той же задачи, в том числе когда приходит результат сохранения", () => {
+    const update = live(QUEUE);
+    press("Ниже: Купить краску");
+    expect(queueLines()[1]).toContain("Купить краску");
+    expect(focusedLabel()).toBe("Ниже: Купить краску");
+    update({ saving: "saved" });
+    expect(focusedLabel()).toBe("Ниже: Купить краску");
+  });
+
+  test("в браузере, который не ставит фокус на нажатую кнопку, тоже", () => {
+    live(QUEUE);
+    control("Выше: Задача c").click();
+    expect(focusedLabel()).toBe("Выше: Задача c");
+  });
+
+  test.each([
+    ["В начало: Задача d", "Номер в очереди: Задача d"],
+    ["Выше: Задача b", "Номер в очереди: Задача b"],
+    ["В конец: Купить краску", "Номер в очереди: Купить краску"],
+  ])("«%s»: кнопка отключилась — поле номера", (label, expected) => {
+    const update = live(QUEUE);
+    press(label);
+    expect(focusedLabel()).toBe(expected);
+    update({ saving: "saved" });
+    expect(focusedLabel()).toBe(expected);
+  });
+
+  test("номер, введённый с клавиатуры: фокус остаётся в поле", () => {
+    live(QUEUE);
+    type(0, "3");
+    expect(focusedLabel()).toBe("Номер в очереди: Купить краску");
+  });
+
+  test("«Убрать»: поле номера следующей задачи, а если её нет — заголовок очереди", () => {
+    live(QUEUE.slice(0, 3));
+    press("Убрать: Задача b");
+    expect(focusedLabel()).toBe("Номер в очереди: Задача c");
+    press("Убрать: Задача c");
+    expect(document.activeElement).toBe(queueHeading());
+    press("Убрать: Купить краску");
+    expect(queueLines()).toEqual([]);
+    expect(document.activeElement).toBe(queueHeading());
+  });
+
+  test("сбой вернул задачу на прежнее место: фокус на ней", () => {
+    live(QUEUE);
+    press("В начало: Задача d");
+    view.render(state());
+    expect(focusedLabel()).toBe("Номер в очереди: Задача d");
+  });
+
+  test("фокус вне очереди не переходит в неё", () => {
+    view.render(state());
+    const refresh = byText<HTMLButtonElement>(view.element, "button", "Обновить")!;
+    refresh.focus();
+    view.render(state(QUEUE.slice(1)));
+    expect(document.activeElement).toBe(refresh);
+    refresh.blur();
+    view.render(state());
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  test("фокус, который портал сам поставил в поле, не вызывает экранную клавиатуру, а нажатие — вызывает", () => {
+    live(QUEUE);
+    press("В начало: Задача d");
+    const input = document.activeElement as HTMLInputElement;
+    expect(input.inputMode).toBe("none");
+    input.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    expect(input.inputMode).toBe("numeric");
   });
 });
 

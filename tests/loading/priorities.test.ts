@@ -207,6 +207,27 @@ describe("поля списков хранятся в памяти", () => {
     expect((await again()).reads).toEqual([]);
   });
 
+  test("в списке появился новый этап «готово»", async () => {
+    const { zenkit, again } = await loaded();
+    const stage = zenkit.elements.get(LISTS.repair)!.find(({ resourceRole }) => resourceRole === "stage")!;
+    (stage.elementData as { predefinedCategories: object[] }).predefinedCategories.push({ id: 7, resourceRole: "done" });
+    zenkit.entries.find(({ shortId }) => shortId === "t-tile")!["stage-uuid_categories"] = [7];
+    const { snapshot, reads } = await again();
+    expect(reads).toContain("GET /lists/11/elements");
+    expect(ids(buildQueue(snapshot.tasks))).toBe("t-food t-contract t-lamp");
+    expect(snapshot.closedTasks.map(({ shortId }) => shortId)).toContain("t-tile");
+    expect((await again()).reads).toEqual(["GET /lists/30/elements"]);
+  });
+
+  test("этап задачи удалили: поля перечитаны один раз, список загружен", async () => {
+    const { zenkit, again } = await loaded();
+    zenkit.entries.find(({ shortId }) => shortId === "t-tile")!["stage-uuid_categories"] = [7];
+    const { snapshot, reads } = await again();
+    expect(reads.filter((request) => request.includes("/11/"))).toHaveLength(1);
+    expect(snapshot.failedLists).toEqual([]);
+    expect(ids(buildQueue(snapshot.tasks))).toBe("t-tile t-food t-contract t-lamp");
+  });
+
   test("поля не сходятся и после перечитывания: список не загружен, повтор один", async () => {
     const { zenkit, again } = await loaded();
     entriesOf(zenkit, LISTS.repair).forEach((entry) => (entry[`${NEW_UUID}_number`] = 1));
@@ -271,6 +292,16 @@ describe("задачи по спискам, если одним запросом
     const { api, requests } = setup(fail(/^\/users\/me\/entries$/, status));
     expect(await reason(loadPriorities(api, NOW))).toBe(expected);
     expect(perList(requests)).toEqual([]);
+  });
+
+  test("Zenkit перестал отвечать во время чтения по спискам: ошибка всей загрузки", async () => {
+    const { api } = setup((path) => {
+      if (path === ALL) {
+        return json({}, 400);
+      }
+      return path === "/lists/11/entries/filter" ? json({}, 503) : undefined;
+    });
+    expect(await reason(loadPriorities(api, NOW))).toBe("unavailable");
   });
 
   test("нет связи — ошибка всей загрузки, даже если не прочитаны и поля", async () => {

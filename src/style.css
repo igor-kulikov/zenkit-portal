@@ -316,7 +316,8 @@ a.title:hover {
 }
 
 .task-text {
-  flex: 1;
+  /* Если названию не хватает места, кнопка переходит на следующую строку. */
+  flex: 1 1 9rem;
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -383,6 +384,27 @@ a.title:hover {
   padding: 0;
 }
 
+.task-row > button {
+  margin-left: auto;
+}
+
+/* Узкая колонка: ручка и название в первой строке, номер и кнопки во второй. */
+@container (max-width: 32rem) {
+  .queue-row .task-text {
+    order: 1;
+    flex-basis: calc(100% - 3.25rem);
+  }
+
+  .queue-row .place {
+    order: 2;
+  }
+
+  .queue-row .task-actions {
+    order: 3;
+    margin-left: auto;
+  }
+}
+
 .tree ul,
 .tree {
   list-style: none;
@@ -390,6 +412,12 @@ a.title:hover {
 
 .tree ul {
   padding-left: 1.25rem;
+}
+
+@container (max-width: 32rem) {
+  .tree ul {
+    padding-left: 0.75rem;
+  }
 }
 
 .tree summary,

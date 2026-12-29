@@ -164,11 +164,13 @@ describe("parseListFields", () => {
     expect(parseListFields([...elementsWithPriority, element({ id: 50, uuid: OTHER, name: "Цена" })])).toEqual({
       stage,
       priority: PRIORITY,
+      knownStages: new Set([1000, 1001, 1002]),
       knownFields: new Set(["title-uuid", "stage-uuid", PRIORITY, OTHER]),
     });
     expect(parseListFields(elements)).toEqual({
       stage,
       priority: null,
+      knownStages: new Set([1000, 1001, 1002]),
       knownFields: new Set(["title-uuid", "stage-uuid"]),
     });
   });
@@ -211,6 +213,7 @@ describe("parsePriorityTasks", () => {
       ],
       closed: [{ shortId: "t-gift", listId: 10, priority: 1500 }],
       stale: false,
+      newStage: false,
     });
     expect(parsePriorityTasks(byList.get(LISTS.project), project).open).toEqual([
       { shortId: "t-report", listId: 20, title: "Подготовить презентацию", sortOrder: 1, priority: null },
@@ -231,11 +234,16 @@ describe("parsePriorityTasks", () => {
     ["нет ключа поля приоритета", without(food, KEY)],
     ["есть неизвестное числовое поле", { ...food, [`${priorityUuid(99)}_number`]: null }],
   ])("поля списка устарели: %s", (_name, task) => {
-    expect(parse(food, task)).toEqual({ open: [], closed: [], stale: true });
+    expect(parse(food, task)).toEqual({ open: [], closed: [], stale: true, newStage: false });
   });
 
   test("в списке без поля приоритета новое числовое поле — тоже признак", () => {
     expect(parsePriorityTasks([food], project).stale).toBe(true);
+  });
+
+  test("неизвестный этап отмечен, а задачи разобраны", () => {
+    const task = { ...food, "stage-uuid_categories": [1000, 5] };
+    expect(parse(task)).toMatchObject({ open: [{ shortId: "t-food" }], stale: false, newStage: true });
   });
 
   test("число в известном нечисловом поле, например вычисляемом, не признак", () => {

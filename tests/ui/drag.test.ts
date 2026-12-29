@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, test, vi } from "vitest";
-import { createDrag, dropAfter } from "../../src/ui/drag";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { createDrag, dropAfter, scrollSpeed } from "../../src/ui/drag";
 import type { Drag, DropRow } from "../../src/ui/drag";
 
 const ROW = 40;
@@ -30,6 +30,32 @@ describe("dropAfter", () => {
 
   test("пустая очередь", () => {
     expect(dropAfter([], 10, "new")).toBeNull();
+  });
+});
+
+describe("scrollSpeed", () => {
+  test("в середине не прокручивается", () => {
+    expect(scrollSpeed(200, 0, 400)).toBe(0);
+    expect(scrollSpeed(60, 0, 400)).toBe(0);
+    expect(scrollSpeed(340, 0, 400)).toBe(0);
+  });
+
+  test("у верхнего края — вверх, у нижнего — вниз, чем ближе, тем быстрее", () => {
+    expect(scrollSpeed(30, 0, 400)).toBeLessThan(0);
+    expect(scrollSpeed(10, 0, 400)).toBeLessThan(scrollSpeed(30, 0, 400));
+    expect(scrollSpeed(370, 0, 400)).toBe(-scrollSpeed(30, 0, 400));
+    expect(scrollSpeed(390, 0, 400)).toBeGreaterThan(scrollSpeed(370, 0, 400));
+  });
+
+  test("за краем скорость наибольшая и дальше не растёт", () => {
+    expect(scrollSpeed(-300, 0, 400)).toBe(scrollSpeed(0, 0, 400));
+    expect(scrollSpeed(900, 0, 400)).toBe(scrollSpeed(400, 0, 400));
+  });
+
+  test("в низкой области края не перекрывают друг друга", () => {
+    expect(scrollSpeed(30, 0, 60)).toBe(0);
+    expect(scrollSpeed(10, 0, 60)).toBeLessThan(0);
+    expect(scrollSpeed(50, 0, 60)).toBeGreaterThan(0);
   });
 });
 
@@ -138,6 +164,25 @@ describe("жест", () => {
     expect([ghost(), marked("dragged"), marked("drop-after")]).toEqual([null, [], []]);
   });
 
+  test("название не выходит за край окна, а палец его не закрывает", () => {
+    const place = () => ghost()?.style.transform;
+    press("a");
+    move(110);
+    Object.defineProperties(ghost(), { offsetWidth: { value: 100 }, offsetHeight: { value: 30 } });
+    move(innerHeight - 10, innerWidth - 10);
+    expect(place()).toBe(`translate(${innerWidth - 124}px, ${innerHeight - 64}px)`);
+    release(500, 500);
+
+    press("a", { pointerType: "touch" });
+    move(110);
+    Object.defineProperties(ghost(), { offsetWidth: { value: 100 }, offsetHeight: { value: 30 } });
+    move(110);
+    expect(place()).toBe("translate(10px, 56px)");
+    move(20);
+    expect(place()).toBe("translate(10px, 20px)");
+    release(500, 500);
+  });
+
   test("отпускание вне очереди ничего не меняет", () => {
     press("a");
     move(110);
@@ -187,6 +232,101 @@ describe("жест", () => {
     expect(drag.isActive()).toBe(false);
     release(110);
     expect(onEnd).not.toHaveBeenCalled();
+  });
+
+  test("второй палец не меняет идущий жест", () => {
+    press("a");
+    move(70);
+    press("c", { pointerId: 2, isPrimary: false });
+    move(110, 10, { pointerId: 2 });
+    expect(marked("drop-after")).toEqual(["b"]);
+    release(110, 10, { pointerId: 2 });
+    document.dispatchEvent(pointer("pointercancel", 10, 110, { pointerId: 2 }));
+    expect(drag.isActive()).toBe(true);
+    release(70);
+    expect(onDrop.mock.calls).toEqual([["a", "b"]]);
+  });
+
+  describe("прокрутка у края", () => {
+    const FRAMES = 20;
+    const wait = (frames = FRAMES) => {
+      for (let i = 0; i < frames; i++) {
+        vi.advanceTimersToNextFrame();
+      }
+    };
+    /** Строки сдвигаются вместе с прокруткой `scroller`. */
+    const scrollRows = (scroller: Element) =>
+      [...items.values()].forEach((element, index) => {
+        element.getBoundingClientRect = () => new DOMRect(0, index * ROW - scroller.scrollTop, 200, ROW);
+      });
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      document.documentElement.scrollTop = 0;
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      document.documentElement.scrollTop = 0;
+    });
+
+    test("колонка, которая прокручивается сама: место пересчитывается, пока указатель неподвижен", () => {
+      area.style.overflowY = "auto";
+      place(area, 0, 0, 200, 100);
+      scrollRows(area);
+      press("a");
+      move(95);
+      expect(marked("drop-after")).toEqual(["b"]);
+      wait();
+      expect(area.scrollTop).toBeGreaterThan(ROW);
+      expect(document.documentElement.scrollTop).toBe(0);
+      expect(marked("drop-after")).toEqual(["c"]);
+      release(95);
+      expect(onDrop.mock.calls).toEqual([["a", "c"]]);
+    });
+
+    test("над соседней колонкой очередь не прокручивается", () => {
+      area.style.overflowY = "auto";
+      press("new");
+      move(395, 300);
+      wait();
+      expect(area.scrollTop).toBe(0);
+    });
+
+    test("на узком экране прокручивается страница, вниз и вверх", () => {
+      const page = document.documentElement;
+      press("a");
+      move(window.innerHeight - 5);
+      wait();
+      const lowest = page.scrollTop;
+      expect(lowest).toBeGreaterThan(0);
+      expect(area.scrollTop).toBe(0);
+      move(5);
+      wait(5);
+      expect(page.scrollTop).toBeLessThan(lowest);
+    });
+
+    test("нажатие у края без движения страницу не прокручивает", () => {
+      handleOf("a").dispatchEvent(pointer("pointerdown", 10, window.innerHeight - 5));
+      move(window.innerHeight - 4);
+      wait();
+      expect(document.documentElement.scrollTop).toBe(0);
+    });
+
+    test.each<[string, () => void]>([
+      ["отпускания", () => release(window.innerHeight - 5)],
+      ["Esc", () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))],
+      ["прерванного жеста", () => document.dispatchEvent(pointer("pointercancel", 10, 10))],
+    ])("после %s прокрутка прекращается", (_name, finish) => {
+      press("a");
+      move(window.innerHeight - 5);
+      wait();
+      finish();
+      const stopped = document.documentElement.scrollTop;
+      expect(stopped).toBeGreaterThan(0);
+      wait();
+      expect(document.documentElement.scrollTop).toBe(stopped);
+      expect(vi.getTimerCount()).toBe(0);
+    });
   });
 
   test("экран закрыли во время жеста", () => {
