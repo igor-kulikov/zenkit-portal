@@ -99,7 +99,7 @@ export function parseListFields(raw: unknown): Omit<ListFields, "loadedAt"> {
   return {
     stage: parseStage(raw),
     priority: priority !== undefined ? string(priority, "uuid") : named.length > 0 ? "wrong-type" : null,
-    numberFields: new Set(elements.filter(isNumber).map((element) => string(element, "uuid"))),
+    knownFields: new Set(elements.map((element) => string(element, "uuid"))),
   };
 }
 
@@ -107,39 +107,35 @@ export interface PriorityTasks {
   readonly open: readonly OpenTask[];
   /** Закрытые задачи, у которых есть значение приоритета. */
   readonly closed: readonly ClosedTask[];
-  /** Списки, задачи которых не сходятся с известными полями: поля изменились, их нужно прочитать заново. */
-  readonly staleLists: ReadonlySet<number>;
+  /** Задачи не сходятся с полями списка: поля изменились, их нужно прочитать заново. */
+  readonly stale: boolean;
 }
 
 const NUMBER_KEY = /^([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})_number$/i;
 
-/** Задачи списков, поля которых известны; остальные пропускаются. */
-export function parsePriorityTasks(
-  raw: unknown,
-  fieldsByList: ReadonlyMap<number, Omit<ListFields, "loadedAt">>,
-): PriorityTasks {
+/** Делит неразобранные задачи по спискам: ошибка в одной задаче не должна мешать остальным спискам. */
+export function groupByList(raw: unknown): Map<number, unknown[]> {
+  return Map.groupBy(array(raw, "задачи"), (item) => number(object(item, "задача"), "listId"));
+}
+
+/** Задачи одного списка. */
+export function parsePriorityTasks(raw: unknown, fields: Omit<ListFields, "loadedAt">): PriorityTasks {
+  const { stage, priority, knownFields } = fields;
+  const priorityKey = priority === null || priority === "wrong-type" ? null : `${priority}_number`;
   const open: OpenTask[] = [];
   const closed: ClosedTask[] = [];
-  const staleLists = new Set<number>();
 
   for (const item of array(raw, "задачи")) {
     const task = object(item, "задача");
-    const listId = number(task, "listId");
-    const fields = fieldsByList.get(listId);
-    if (fields === undefined) {
-      continue;
-    }
-    const { stage, priority, numberFields } = fields;
-    const priorityKey = priority === null || priority === "wrong-type" ? null : `${priority}_number`;
     if (
       task[stage.field] === undefined ||
       (priorityKey !== null && task[priorityKey] === undefined) ||
-      Object.keys(task).some((key) => isUnknownNumber(key, numberFields))
+      Object.keys(task).some((key) => isUnknownNumber(key, knownFields))
     ) {
-      staleLists.add(listId);
-      continue;
+      return { open: [], closed: [], stale: true };
     }
     const shortId = string(task, "shortId");
+    const listId = number(task, "listId");
     const value = priorityKey === null ? null : priorityValue(task[priorityKey]);
     if (!array(task[stage.field], "этапы задачи").some((id) => stage.doneIds.has(id as number))) {
       open.push({
@@ -153,12 +149,12 @@ export function parsePriorityTasks(
       closed.push({ shortId, listId, priority: value });
     }
   }
-  return { open, closed, staleLists };
+  return { open, closed, stale: false };
 }
 
-function isUnknownNumber(key: string, numberFields: ReadonlySet<string>): boolean {
+function isUnknownNumber(key: string, knownFields: ReadonlySet<string>): boolean {
   const uuid = NUMBER_KEY.exec(key)?.[1];
-  return uuid !== undefined && !numberFields.has(uuid);
+  return uuid !== undefined && !knownFields.has(uuid);
 }
 
 function priorityValue(value: unknown): number | null {

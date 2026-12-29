@@ -2,7 +2,7 @@ import type { ListFields, PrioritySnapshot, TodoList } from "../priorities/model
 import { compareNames } from "../report/listOrder";
 import type { PriorityApi } from "../zenkit/api";
 import { ZenkitError } from "../zenkit/errors";
-import { parsePriorityTasks } from "../zenkit/parse";
+import { groupByList, parsePriorityTasks } from "../zenkit/parse";
 import { keyFirst, settle } from "./load";
 
 /** Данные экрана приоритетов. Список, поля или задачи которого прочитать не удалось, попадает в `failedLists`. */
@@ -18,21 +18,26 @@ export async function loadPriorities(api: PriorityApi, now: number): Promise<Pri
     settle(lists, readFields),
     api.allEntries(lists.map(({ id }) => id)),
   ]);
-  const fields = new Map(values);
-  const { open, closed, staleLists } = parsePriorityTasks(entries, fields);
-  staleLists.forEach((listId) => fields.delete(listId));
-  if (lists.length > 0 && fields.size === 0) {
-    throw firstError ?? new ZenkitError("unexpected", "Неожиданный ответ Zenkit: задачи не сходятся с полями списков");
+  const byList = groupByList(entries);
+  const parsed = await settle(values, async ([listId, fields]) => {
+    const tasks = parsePriorityTasks(byList.get(listId) ?? [], fields);
+    if (tasks.stale) {
+      throw new ZenkitError("unexpected", "Неожиданный ответ Zenkit: задачи не сходятся с полями списка");
+    }
+    return { listId, fields, tasks };
+  });
+  if (lists.length > 0 && parsed.values.length === 0) {
+    throw firstError ?? parsed.firstError;
   }
 
-  const isLoaded = ({ listId }: { readonly listId: number }) => fields.has(listId);
+  const fields = new Map(parsed.values.map((list) => [list.listId, list.fields]));
   return {
     folders,
     folderOrder,
     lists,
     fields,
-    tasks: open.filter(isLoaded),
-    closedTasks: closed.filter(isLoaded),
+    tasks: parsed.values.flatMap(({ tasks }) => tasks.open),
+    closedTasks: parsed.values.flatMap(({ tasks }) => tasks.closed),
     failedLists: lists
       .filter(({ id }) => !fields.has(id))
       .map(({ name }) => name)

@@ -100,6 +100,14 @@ describe("сбои", () => {
     expect(snapshot.lists).toHaveLength(5);
   });
 
+  test("задача с неожиданными данными не мешает остальным спискам", async () => {
+    const { zenkit, api } = setup();
+    zenkit.entries.find(({ shortId }) => shortId === "t-contract")!.sortOrder = null;
+    const snapshot = await loadPriorities(api, NOW);
+    expect(snapshot.failedLists).toEqual(["Договоры"]);
+    expect(ids(buildQueue(snapshot.tasks))).toBe("t-tile t-food t-lamp");
+  });
+
   test("не загрузился ни один список", async () => {
     const { api } = setup(fail(/elements/));
     expect(await reason(loadPriorities(api, NOW))).toBe("rejected");

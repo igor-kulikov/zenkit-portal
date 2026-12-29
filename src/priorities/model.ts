@@ -12,8 +12,8 @@ export interface ListFields {
   readonly stage: Stage;
   /** `uuid` поля приоритета; `null`, если его нет; `wrong-type`, если с этим названием есть только нечисловые. */
   readonly priority: string | null | "wrong-type";
-  /** `uuid` всех числовых полей: по ним видно, что поля списка изменились. */
-  readonly numberFields: ReadonlySet<string>;
+  /** `uuid` всех полей списка: число в поле, которого здесь нет, означает, что поля изменились. */
+  readonly knownFields: ReadonlySet<string>;
   readonly loadedAt: number;
 }
 

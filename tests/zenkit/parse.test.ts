@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { ZenkitError } from "../../src/zenkit/errors";
 import {
   parseEvent,
+  groupByList,
   parseFeedPage,
   parseFolders,
   parseListFields,
@@ -159,13 +160,17 @@ describe("parseListFields", () => {
   const element = (fields: object) => ({ ...elementsWithPriority[2]!, ...fields });
   const priorityOf = (...added: object[]) => parseListFields([...elements, ...added]).priority;
 
-  test("этап, поле приоритета и все числовые поля", () => {
+  test("этап, поле приоритета и uuid всех полей", () => {
     expect(parseListFields([...elementsWithPriority, element({ id: 50, uuid: OTHER, name: "Цена" })])).toEqual({
       stage,
       priority: PRIORITY,
-      numberFields: new Set([PRIORITY, OTHER]),
+      knownFields: new Set(["title-uuid", "stage-uuid", PRIORITY, OTHER]),
     });
-    expect(parseListFields(elements)).toEqual({ stage, priority: null, numberFields: new Set() });
+    expect(parseListFields(elements)).toEqual({
+      stage,
+      priority: null,
+      knownFields: new Set(["title-uuid", "stage-uuid"]),
+    });
   });
 
   test("пробелы по краям названия не учитываются, другое название не подходит", () => {
@@ -193,24 +198,24 @@ describe("parsePriorityTasks", () => {
   const KEY = `${priorityUuid(LISTS.shopping)}_number`;
   const shopping = parseListFields(elementsWithPriority);
   const project = parseListFields(elements);
-  const fields = new Map([
-    [LISTS.shopping as number, shopping],
-    [LISTS.project as number, project],
-  ]);
   const food = entries[0]!;
-  const parse = (...tasks: object[]) => parsePriorityTasks(tasks, fields);
+  const parse = (...tasks: object[]) => parsePriorityTasks(tasks, shopping);
 
-  test("открытые задачи; закрытые — только со значением; список с неизвестными полями пропущен", () => {
-    const { open, closed, staleLists } = parsePriorityTasks([...entries, ...entriesWithPriority], fields);
-    expect(open).toEqual([
-      { shortId: "t-food", listId: 10, title: "Продукты на неделю", sortOrder: -3, priority: 2000 },
+  test("открытые задачи; закрытые — только со значением", () => {
+    const byList = groupByList([...entries, ...entriesWithPriority]);
+    expect(parsePriorityTasks(byList.get(LISTS.shopping), shopping)).toEqual({
+      open: [
+        { shortId: "t-food", listId: 10, title: "Продукты на неделю", sortOrder: -3, priority: 2000 },
+        { shortId: "t-coffee", listId: 10, title: "Купить кофе в зёрнах", sortOrder: -4, priority: null },
+        { shortId: "t-lamp", listId: 10, title: "Лампочки для кухни", sortOrder: -0.5, priority: 4000 },
+      ],
+      closed: [{ shortId: "t-gift", listId: 10, priority: 1500 }],
+      stale: false,
+    });
+    expect(parsePriorityTasks(byList.get(LISTS.project), project).open).toEqual([
       { shortId: "t-report", listId: 20, title: "Подготовить презентацию", sortOrder: 1, priority: null },
-      { shortId: "t-coffee", listId: 10, title: "Купить кофе в зёрнах", sortOrder: -4, priority: null },
-      { shortId: "t-lamp", listId: 10, title: "Лампочки для кухни", sortOrder: -0.5, priority: 4000 },
       { shortId: "t-slides", listId: 20, title: "Отрепетировать доклад", sortOrder: -1, priority: null },
     ]);
-    expect(closed).toEqual([{ shortId: "t-gift", listId: 10, priority: 1500 }]);
-    expect(staleLists).toEqual(new Set());
   });
 
   test("подзадач в результате нет", () => {
@@ -226,17 +231,24 @@ describe("parsePriorityTasks", () => {
     ["нет ключа поля приоритета", without(food, KEY)],
     ["есть неизвестное числовое поле", { ...food, [`${priorityUuid(99)}_number`]: null }],
   ])("поля списка устарели: %s", (_name, task) => {
-    const { open, closed, staleLists } = parse(task);
-    expect([open, closed]).toEqual([[], []]);
-    expect(staleLists).toEqual(new Set([10]));
+    expect(parse(food, task)).toEqual({ open: [], closed: [], stale: true });
   });
 
   test("в списке без поля приоритета новое числовое поле — тоже признак", () => {
-    expect(parse({ ...food, listId: LISTS.project }).staleLists).toEqual(new Set([20]));
+    expect(parsePriorityTasks([food], project).stale).toBe(true);
+  });
+
+  test("число в известном нечисловом поле, например вычисляемом, не признак", () => {
+    const uuid = priorityUuid(99);
+    const formula = { ...elementsWithPriority[2]!, id: 7, uuid, name: "Сумма", elementcategory: 7 };
+    const fields = parseListFields([...elementsWithPriority, formula]);
+    expect(parsePriorityTasks([{ ...food, [`${uuid}_number`]: 5 }], fields)).toMatchObject({ stale: false });
   });
 
   test("неожиданный ответ", () => {
-    expectUnexpected(() => parsePriorityTasks({}, fields));
+    expectUnexpected(() => parsePriorityTasks({}, shopping));
+    expectUnexpected(() => groupByList({}));
+    expectUnexpected(() => groupByList([without(food, "listId")]));
     for (const field of ["shortId", "listId", "displayString", "sortOrder"]) {
       expectUnexpected(() => parse(without(food, field)));
     }
