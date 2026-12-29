@@ -1,5 +1,5 @@
 import { createSession } from "../loading/session";
-import type { PriorityState } from "../loading/priorityStore";
+import type { PriorityState, PriorityStore } from "../loading/priorityStore";
 import type { Session } from "../loading/session";
 import { dayBounds, shiftDate } from "../report/dayBounds";
 import { buildDayReport } from "../report/dayReport";
@@ -29,6 +29,9 @@ import type { UndatedState } from "./undatedView";
  * 25 запросов, и на пятом-шестом дне листания портал ждал бы следующей минуты лимита Zenkit.
  */
 const DAYS_IN_RESERVE = 7;
+
+/** Более старые данные экрана приоритетов загружаются заново при возврате на него. */
+const PRIORITIES_LIFETIME_MS = 5 * 60_000;
 
 export interface AppOptions {
   readonly root: HTMLElement;
@@ -140,17 +143,31 @@ export function startApp({ root, fetch, clock }: AppOptions): void {
       // Экран обновляется и тогда, когда открыта другая вкладка: сохранение там продолжается.
       priorities.subscribe(() => renderPriorities(priorities.state()));
     }
-    const { snapshot, loadError } = priorities.state();
     prioritiesView.render(priorities.state());
     place(prioritiesView.element, "priorities");
-    if (snapshot === null || loadError === "key-rejected") {
+    refreshPriorities(priorities);
+  }
+
+  /** Загружает данные экрана приоритетов, если их ещё нет или они устарели. */
+  function refreshPriorities(priorities: PriorityStore): void {
+    const { snapshot, loadError } = priorities.state();
+    const isOld = snapshot !== null && clock() - snapshot.loadedAt > PRIORITIES_LIFETIME_MS;
+    if (snapshot === null || isOld || loadError === "key-rejected") {
       void priorities.load({ automatic: true });
+    }
+  }
+
+  const isPrioritiesShown = () => prioritiesView?.element.parentElement === root;
+
+  function checkPriorities(): void {
+    if (session !== null && isPrioritiesShown() && document.visibilityState === "visible") {
+      refreshPriorities(session.priorities);
     }
   }
 
   function renderPriorities(state: PriorityState): void {
     prioritiesView?.render(state);
-    if (state.loadError === "key-rejected" && prioritiesView?.element.parentElement === root) {
+    if (state.loadError === "key-rejected" && isPrioritiesShown()) {
       screen++;
       showKeyScreen(errorText(state.loadError));
     }
@@ -286,6 +303,7 @@ export function startApp({ root, fetch, clock }: AppOptions): void {
   window.addEventListener("beforeunload", confirmLeaving);
   // Таймер полуночи не срабатывает вовремя, если устройство спало, поэтому день проверяется и при возврате.
   document.addEventListener("visibilitychange", checkDay);
+  document.addEventListener("visibilitychange", checkPriorities);
   window.addEventListener("focus", checkDay);
   onKeyChange(() => {
     if (loadKey() !== (session?.apiKey ?? null)) {

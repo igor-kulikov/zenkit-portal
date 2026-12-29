@@ -186,6 +186,31 @@ describe("состояния", () => {
     expect(control("В начало: Задача d").disabled).toBe(false);
   });
 
+  test("обновление показанных данных: порядок прежний, действия отключены", () => {
+    view.render(state());
+    toggle("Огород");
+    view.render(state(QUEUE, WAITING, { loading: true }));
+    expect(text()).toContain("Загружаем данные из Zenkit…");
+    expect(text()).toContain("Данные получены в 09:05");
+    expect(queueLines()).toHaveLength(4);
+    const controls = view.element.querySelectorAll<HTMLButtonElement | HTMLInputElement>(".column button, .column input");
+    expect([...controls].every(({ disabled }) => disabled)).toBe(true);
+    expect(view.element.querySelectorAll(".handle:not(.disabled)")).toHaveLength(0);
+    expect(isDisabled(view.element, "Обновить")).toBe(true);
+    view.render(state());
+    expect(view.element.querySelectorAll(".handle.disabled")).toHaveLength(0);
+    expect(isDisabled(view.element, "Обновить")).toBe(false);
+  });
+
+  test("обновить не удалось: порядок и время прежние, с задачами можно работать", () => {
+    view.render(state(QUEUE, WAITING, { loadError: "unavailable" }));
+    expect(alerts()).toEqual(["Не удалось получить данные из Zenkit: сервис не отвечаетПовторить"]);
+    expect(text()).toContain("Данные получены в 09:05");
+    expect(control("В начало: Задача d").disabled).toBe(false);
+    clickButton(view.element, "Повторить");
+    expect(options.onRefresh).toHaveBeenCalledOnce();
+  });
+
   test("строка сохранения появляется после первого изменения", () => {
     const line = () => view.element.querySelector("[aria-live=polite]")!;
     view.render(state());

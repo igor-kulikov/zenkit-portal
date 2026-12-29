@@ -309,6 +309,11 @@ describe("события", () => {
     expect(change(undefined, undefined)).toBeUndefined();
   });
 
+  test("запись приоритета в отчёт не попадает", () => {
+    const changedData = { number: { valueFrom: null, valueTo: 1500, elementName: "Сквозной приоритет" } };
+    expect(parseEvent({ ...page1.activities[8], changedData })).toBeNull();
+  });
+
   test.each(["listId", "listEntryShortId", "changedData"])("событие без %s пропускается", (field) => {
     expect(parseEvent(without(page1.activities[0]!, field))).toBeNull();
     expect(parseEvent({ ...page1.activities[0], [field]: null })).toBeNull();

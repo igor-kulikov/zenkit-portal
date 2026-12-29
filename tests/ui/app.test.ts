@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { MockInstance } from "vitest";
 import { startApp } from "../../src/ui/app";
-import { createFakeZenkit, FAKE_NOW, json, WRONG_KEY } from "../fake/fakeZenkit";
+import { createFakeZenkit, FAKE_NOW, json, LISTS, priorityUuid, WRONG_KEY } from "../fake/fakeZenkit";
 import type { FakeZenkit, Override } from "../fake/fakeZenkit";
 import { byText, clickButton, clickLink, hasButton, hasLink, isDisabled, outline, submitKey } from "./screen";
 
@@ -684,6 +684,272 @@ describe("приоритеты", () => {
       expect(queue()).toEqual([START[3], START[0], "Новое название", START[2]]);
       await shows("Порядок сохранён");
     });
+  });
+});
+
+describe("изменения, сделанные в Zenkit", () => {
+  const TILE = "Выбрать плитку";
+  const FOOD = "Продукты на неделю";
+  const CONTRACT = "Подписать договор аренды";
+  const LAMP = "Лампочки для кухни";
+
+  const entry = (shortId: string) => zenkit.entries.find((item) => item.shortId === shortId)!;
+  const key = (listId: number) => `${priorityUuid(listId)}_number`;
+  const close = (shortId: string) => (entry(shortId)["stage-uuid_categories"] = [1001]);
+  const reopen = (shortId: string) => (entry(shortId)["stage-uuid_categories"] = [1000]);
+  /** Zenkit даёт перенесённой задаче новый `shortId`, а значение сохраняет, если в новом списке есть такое поле. */
+  const moveTo = (shortId: string, listId: number) => {
+    const task = entry(shortId);
+    const oldKey = key(task.listId as number);
+    const value = task[oldKey];
+    delete task[oldKey];
+    Object.assign(task, { listId, shortId: `${shortId}-moved` });
+    if (zenkit.elements.get(listId)!.some(({ uuid }) => uuid === priorityUuid(listId))) {
+      task[key(listId)] = value;
+    }
+  };
+
+  const refresh = async () => {
+    clickButton(root, "Обновить");
+    await vi.waitFor(() => expect(isDisabled(root, "Обновить")).toBe(false));
+    expect(root.querySelector("[role=alert]")).toBeNull();
+  };
+  const waiting = () => {
+    root.querySelectorAll<HTMLDetailsElement>(".tree details").forEach((details) => (details.open = true));
+    return [...root.querySelectorAll(".tree .title")].map((link) => link.textContent);
+  };
+  const listOf = (title: string) =>
+    byText(root, ".title", title)!.closest("li")!.querySelector(".list-name")!.textContent;
+
+  beforeEach(async () => {
+    start("/?view=priorities");
+    await showsQueue(...START);
+  });
+
+  test("задачу закрыли и открыли снова: она вернулась на своё место", async () => {
+    close("t-food");
+    await refresh();
+    expect(queue()).toEqual([TILE, CONTRACT, LAMP]);
+    expect(waiting()).not.toContain(FOOD);
+    reopen("t-food");
+    await refresh();
+    expect(queue()).toEqual(START);
+  });
+
+  test("место между прежними соседями остаётся и после перемещений, сделанных, пока задача закрыта", async () => {
+    close("t-food");
+    await refresh();
+    press(`Выше: ${LAMP}`);
+    await shows("Порядок сохранён");
+    expect(queue()).toEqual([TILE, LAMP, CONTRACT]);
+    reopen("t-food");
+    await refresh();
+    expect(queue().filter((title) => title !== LAMP)).toEqual([TILE, FOOD, CONTRACT]);
+  });
+
+  test("задачу переименовали", async () => {
+    entry("t-food").displayString = "Продукты на месяц";
+    await refresh();
+    expect(queue()).toEqual([TILE, "Продукты на месяц", CONTRACT, LAMP]);
+  });
+
+  test("задачу перенесли в список с полем приоритета", async () => {
+    moveTo("t-food", LISTS.repair);
+    await refresh();
+    expect(queue()).toEqual(START);
+    expect(listOf(FOOD)).toBe("Ремонт");
+    press(`В начало: ${FOOD}`);
+    await shows("Порядок сохранён");
+    expect(queue()).toEqual([FOOD, TILE, CONTRACT, LAMP]);
+  });
+
+  test("задачу перенесли в список без поля приоритета", async () => {
+    moveTo("t-food", LISTS.project);
+    await refresh();
+    expect(queue()).toEqual([TILE, CONTRACT, LAMP]);
+    expect(waiting()).toContain(FOOD);
+  });
+
+  test("создали новую задачу", async () => {
+    zenkit.entries.push({ ...entry("t-coffee"), id: 900, shortId: "t-new", displayString: "Новая задача" });
+    await refresh();
+    expect(queue()).toEqual(START);
+    expect(waiting()).toContain("Новая задача");
+  });
+
+  test("скопировали задачу вместе со значением: копия рядом, и её можно убрать отдельно", async () => {
+    zenkit.entries.push({ ...entry("t-food"), id: 901, shortId: "t-food-copy", displayString: "Копия" });
+    await refresh();
+    expect(queue()).toEqual([TILE, FOOD, "Копия", CONTRACT, LAMP]);
+    press("Выше: Копия");
+    await shows("Порядок сохранён");
+    expect(queue()).toEqual([TILE, "Копия", FOOD, CONTRACT, LAMP]);
+    press("Убрать: Копия");
+    await vi.waitFor(() => expect(entry("t-food-copy")[key(LISTS.shopping)]).toBeNull());
+    await shows("Порядок сохранён");
+    expect(queue()).toEqual(START);
+  });
+
+  test("задачу удалили", async () => {
+    zenkit.entries.splice(zenkit.entries.indexOf(entry("t-food")), 1);
+    await refresh();
+    expect(queue()).toEqual([TILE, CONTRACT, LAMP]);
+    expect(waiting()).not.toContain(FOOD);
+  });
+
+  test("доступ к списку потерян: его задачи исчезли, порядок остальных прежний", async () => {
+    zenkit.folders.forEach((folder) => {
+      folder.lists = (folder.lists as { id: number }[]).filter(({ id }) => id !== LISTS.contracts);
+    });
+    await refresh();
+    expect(queue()).toEqual([TILE, FOOD, LAMP]);
+  });
+
+  test("значение изменили в самом Zenkit", async () => {
+    entry("t-lamp")[key(LISTS.shopping)] = 0.5;
+    await refresh();
+    expect(queue()).toEqual([LAMP, TILE, FOOD, CONTRACT]);
+  });
+
+  test("порядок в списке изменили: очередь прежняя", async () => {
+    entry("t-lamp").sortOrder = "-100";
+    entry("t-food").sortOrder = "100";
+    await refresh();
+    expect(queue()).toEqual(START);
+  });
+
+  test("перемещение в портале не меняет порядок в списке", async () => {
+    const before = zenkit.entries.map(({ shortId, sortOrder }) => [shortId, sortOrder]);
+    press(`В начало: ${LAMP}`);
+    await shows("Порядок сохранён");
+    expect(zenkit.entries.map(({ shortId, sortOrder }) => [shortId, sortOrder])).toEqual(before);
+  });
+
+  describe("два портала", () => {
+    let other: HTMLElement;
+    const pressOther = (label: string) => other.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!.click();
+    const otherSaved = () => vi.waitFor(() => expect(other.textContent).toContain("Порядок сохранён"));
+
+    beforeEach(async () => {
+      other = document.createElement("main");
+      startApp({ root: other, clock: () => now, fetch: zenkit.fetch });
+      await vi.waitFor(() => expect(other.querySelectorAll(".queue-row")).toHaveLength(4));
+    });
+
+    test("переместили разные задачи: сохранены оба перемещения", async () => {
+      press(`В начало: ${LAMP}`);
+      await shows("Порядок сохранён");
+      pressOther(`В конец: ${TILE}`);
+      await otherSaved();
+      await refresh();
+      expect(queue()).toEqual([LAMP, FOOD, CONTRACT, TILE]);
+    });
+
+    test("переместили одну и ту же: действует последнее", async () => {
+      press(`В начало: ${CONTRACT}`);
+      await shows("Порядок сохранён");
+      pressOther(`В конец: ${CONTRACT}`);
+      await otherSaved();
+      await refresh();
+      expect(queue()).toEqual([TILE, FOOD, LAMP, CONTRACT]);
+    });
+  });
+});
+
+describe("возврат на экран приоритетов", () => {
+  const MINUTES_5 = 5 * 60_000;
+  const openScreen = async () => {
+    start("/?view=priorities");
+    await showsQueue(...START);
+    requests.length = 0;
+  };
+  const waitUntilLoaded = () => vi.waitFor(() => expect(isDisabled(root, "Обновить")).toBe(false));
+
+  test("из фона: данные старше 5 минут загружаются заново", async () => {
+    await openScreen();
+    now += MINUTES_5;
+    returnToScreen();
+    expect(loads()).toBe(0);
+    now += 1;
+    returnToScreen();
+    returnToScreen();
+    expect(root.textContent).toContain("Загружаем данные из Zenkit…");
+    expect(queue()).toEqual(START);
+    await waitUntilLoaded();
+    expect(loads()).toBe(1);
+    expect(root.textContent).toContain("Данные получены в 20:05");
+  });
+
+  test("экран всё ещё скрыт: загрузки нет", async () => {
+    await openScreen();
+    now += MINUTES_5 + 1;
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    returnToScreen();
+    visibility.mockRestore();
+    expect(loads()).toBe(0);
+  });
+
+  test("с другой вкладки портала", async () => {
+    await openScreen();
+    clickLink(root, "Закрытые задачи");
+    await showsReport("25 декабря 2026, пятница");
+    requests.length = 0;
+    clickLink(root, "Приоритизация");
+    expect(loads()).toBe(0);
+    clickLink(root, "Закрытые задачи");
+    now += MINUTES_5 + 1;
+    returnToScreen();
+    expect(loads()).toBe(0);
+    clickLink(root, "Приоритизация");
+    expect(loads()).toBe(1);
+    await waitUntilLoaded();
+  });
+
+  test("пока идёт сохранение, данные не загружаются", async () => {
+    await openScreen();
+    let release: (() => void) | undefined;
+    override = (_path, method) =>
+      isWrite(method) ? new Promise((resolve) => (release = () => resolve(json({}, 403)))) : undefined;
+    press("В начало: Лампочки для кухни");
+    await vi.waitFor(() => expect(release).toBeDefined());
+    now += MINUTES_5 + 1;
+    expect(isDisabled(root, "Обновить")).toBe(true);
+    returnToScreen();
+    expect(loads()).toBe(0);
+    override = () => undefined;
+    release!();
+    await shows("Zenkit не разрешает изменять список «Покупки»");
+  });
+
+  test("сообщение о сбое сохранения остаётся, «Обновить» его убирает", async () => {
+    await openScreen();
+    override = (_path, method) => (isWrite(method) ? json({}, 403) : undefined);
+    press("В начало: Лампочки для кухни");
+    await shows("Zenkit не разрешает изменять");
+    now += MINUTES_5 + 1;
+    returnToScreen();
+    await waitUntilLoaded();
+    expect(root.textContent).toContain("Zenkit не разрешает изменять");
+    clickButton(root, "Обновить");
+    await waitUntilLoaded();
+    expect(root.textContent).not.toContain("Zenkit не разрешает изменять");
+  });
+
+  test("обновить не удалось: очередь и время прежние, «Повторить» загружает снова", async () => {
+    await openScreen();
+    now += MINUTES_5 + 1;
+    override = () => json({}, 404);
+    returnToScreen();
+    await shows("Не удалось получить данные из Zenkit: запрос отклонён");
+    expect(queue()).toEqual(START);
+    expect(root.textContent).toContain("Данные получены в 20:00");
+    override = () => undefined;
+    press("В начало: Лампочки для кухни");
+    await shows("Порядок сохранён");
+    clickButton(root, "Повторить");
+    await waitUntilLoaded();
+    expect(root.querySelector("[role=alert]")).toBeNull();
+    expect(root.textContent).toContain("Данные получены в 20:05");
   });
 });
 
