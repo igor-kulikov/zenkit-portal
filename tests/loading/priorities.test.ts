@@ -226,6 +226,21 @@ describe("поля списков хранятся в памяти", () => {
     expect(reads.filter((request) => request.includes("/11/"))).toHaveLength(1);
     expect(snapshot.failedLists).toEqual([]);
     expect(ids(buildQueue(snapshot.tasks))).toBe("t-tile t-food t-contract t-lamp");
+    expect((await again()).reads).toEqual(["GET /lists/30/elements"]);
+  });
+
+  test("проверить новый этап не удалось: список загружен по прежним полям, проверит следующая загрузка", async () => {
+    let broken = false;
+    const { zenkit, again } = await loaded((path) =>
+      broken && path === "/lists/11/elements" ? json({}, 503) : undefined,
+    );
+    zenkit.entries.find(({ shortId }) => shortId === "t-tile")!["stage-uuid_categories"] = [7];
+    broken = true;
+    const { snapshot } = await again();
+    expect(snapshot.failedLists).toEqual([]);
+    expect(ids(buildQueue(snapshot.tasks))).toBe("t-tile t-food t-contract t-lamp");
+    broken = false;
+    expect((await again()).reads).toContain("GET /lists/11/elements");
   });
 
   test("поля не сходятся и после перечитывания: список не загружен, повтор один", async () => {

@@ -36,16 +36,26 @@ export async function loadPriorities(
     const known = knownFields(id);
     const [fields, raw] = await Promise.all([known ?? readFields(id), entries.then((read) => read(id))]);
     const tasks = parsePriorityTasks(raw, fields);
-    if (!tasks.stale && !(tasks.newStage && known !== null)) {
+    if (!tasks.stale && (known === null || tasks.newStages.size === 0)) {
       return { id, fields, tasks };
     }
-    const updated = await readFields(id);
-    // Этап, которого нет и среди новых полей, могли удалить: списку это не мешает.
+    let updated: ListFields;
+    try {
+      updated = await readFields(id);
+    } catch (error) {
+      if (tasks.stale || !(error instanceof ZenkitError)) {
+        throw error;
+      }
+      // Задачи уже разобраны. Этап проверит следующая загрузка.
+      return { id, fields, tasks };
+    }
     const reparsed = parsePriorityTasks(raw, updated);
     if (reparsed.stale) {
       throw new ZenkitError("unexpected", "Неожиданный ответ Zenkit: задачи не сходятся с полями списка");
     }
-    return { id, fields: updated, tasks: reparsed };
+    // Этапа нет и среди новых полей: его удалили. Списку это не мешает, а проверять его снова незачем.
+    const knownStages = new Set([...updated.knownStages, ...reparsed.newStages]);
+    return { id, fields: { ...updated, knownStages }, tasks: reparsed };
   };
   // Если не прочитаны задачи всех списков сразу, это сбой всей загрузки, а не отдельных списков.
   const [{ values, firstError }] = await Promise.all([settle(lists, loadList), entries]);

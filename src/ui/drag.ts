@@ -125,6 +125,18 @@ export function createDrag({ area, rows, onDrop, onEnd }: DragOptions): Drag {
     }
   }
 
+  /** Очередь прокручивается отдельно от страницы. */
+  const isColumn = () => getComputedStyle(area).overflowY === "auto";
+
+  function currentSpeed(x: number, y: number): number {
+    if (!isColumn()) {
+      return scrollSpeed(y, 0, innerHeight);
+    }
+    const { left, right, top, bottom } = area.getBoundingClientRect();
+    // Край колонки может быть за краем окна.
+    return x >= left && x <= right ? scrollSpeed(y, Math.max(top, 0), Math.min(bottom, innerHeight)) : 0;
+  }
+
   /** Кадр прокрутки: указатель может стоять у края неподвижно, поэтому событий от него мало. */
   const scrollFrom =
     (previous: { readonly time: number; readonly position: number } | null) =>
@@ -134,16 +146,20 @@ export function createDrag({ area, rows, onDrop, onEnd }: DragOptions): Drag {
       }
       const { x, y, startX, startY } = gesture;
       gesture.shifted ||= Math.hypot(x - startX, y - startY) >= MIN_SHIFT;
-      // Колонка очереди прокручивается сама, а на узком экране — вся страница.
-      const isColumn = getComputedStyle(area).overflowY === "auto";
       const page = document.scrollingElement ?? document.documentElement;
-      const scroller = isColumn ? area : page;
-      const { left, right, top, bottom } = area.getBoundingClientRect();
-      const speed = !isColumn ? scrollSpeed(y, 0, innerHeight) : x >= left && x <= right ? scrollSpeed(y, top, bottom) : 0;
+      const speed = currentSpeed(x, y);
       if (previous !== null && gesture.shifted && speed !== 0) {
         const step = (speed * Math.min(time - previous.time, MAX_FRAME_MS)) / 1000;
         // Дробную часть браузер может отбросить, и медленная прокрутка не сдвинулась бы с места.
-        scroller.scrollTop += Math.sign(step) * Math.ceil(Math.abs(step));
+        const shift = Math.sign(step) * Math.ceil(Math.abs(step));
+        const before = area.scrollTop;
+        if (isColumn()) {
+          area.scrollTop += shift;
+        }
+        // На узком экране прокручивается вся страница, в низком окне — и колонка, и страница.
+        if (area.scrollTop === before) {
+          page.scrollTop += shift;
+        }
       }
       const position = area.scrollTop + page.scrollTop;
       if (previous !== null && position !== previous.position && gesture.ghost.isConnected) {

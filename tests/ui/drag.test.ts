@@ -284,6 +284,18 @@ describe("жест", () => {
       expect(onDrop.mock.calls).toEqual([["a", "c"]]);
     });
 
+    test("колонка выше окна: прокрутка начинается у края окна, а после колонки прокручивается страница", () => {
+      area.style.overflowY = "auto";
+      place(area, 0, 100, 200, innerHeight);
+      let position = 0;
+      Object.defineProperty(area, "scrollTop", { get: () => position, set: (value) => (position = Math.min(value, 50)) });
+      press("a");
+      move(innerHeight - 5);
+      wait();
+      expect(position).toBe(50);
+      expect(document.documentElement.scrollTop).toBeGreaterThan(0);
+    });
+
     test("над соседней колонкой очередь не прокручивается", () => {
       area.style.overflowY = "auto";
       press("new");

@@ -14,7 +14,7 @@ export interface ListFields {
   readonly priority: string | null | "wrong-type";
   /** `uuid` всех полей списка: число в поле, которого здесь нет, означает, что поля изменились. */
   readonly knownFields: ReadonlySet<string>;
-  /** `id` всех этапов списка. */
+  /** `id` всех этапов списка и тех, которые есть только у задач: их уже проверяли, они удалены. */
   readonly knownStages: ReadonlySet<unknown>;
   readonly loadedAt: number;
 }

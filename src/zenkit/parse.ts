@@ -114,8 +114,8 @@ export interface PriorityTasks {
   readonly closed: readonly ClosedTask[];
   /** Задачи не сходятся с полями списка: поля изменились, их нужно прочитать заново. */
   readonly stale: boolean;
-  /** У задачи есть этап, которого портал не знает: возможно, его добавили после чтения полей. */
-  readonly newStage: boolean;
+  /** Этапы задач, которых портал не знает: возможно, их добавили после чтения полей. */
+  readonly newStages: ReadonlySet<unknown>;
 }
 
 const NUMBER_KEY = /^([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})_number$/i;
@@ -131,7 +131,7 @@ export function parsePriorityTasks(raw: unknown, fields: Omit<ListFields, "loade
   const priorityKey = priority === null || priority === "wrong-type" ? null : `${priority}_number`;
   const open: OpenTask[] = [];
   const closed: ClosedTask[] = [];
-  let newStage = false;
+  const newStages = new Set<unknown>();
 
   for (const item of array(raw, "задачи")) {
     const task = object(item, "задача");
@@ -140,13 +140,13 @@ export function parsePriorityTasks(raw: unknown, fields: Omit<ListFields, "loade
       (priorityKey !== null && task[priorityKey] === undefined) ||
       Object.keys(task).some((key) => isUnknownNumber(key, knownFields))
     ) {
-      return { open: [], closed: [], stale: true, newStage };
+      return { open: [], closed: [], stale: true, newStages };
     }
     const shortId = string(task, "shortId");
     const listId = number(task, "listId");
     const value = priorityKey === null ? null : priorityValue(task[priorityKey]);
     const stages = array(task[stage.field], "этапы задачи");
-    newStage ||= stages.some((id) => !knownStages.has(id));
+    stages.filter((id) => !knownStages.has(id)).forEach((id) => newStages.add(id));
     if (!stages.some((id) => stage.doneIds.has(id as number))) {
       open.push({
         shortId,
@@ -159,7 +159,7 @@ export function parsePriorityTasks(raw: unknown, fields: Omit<ListFields, "loade
       closed.push({ shortId, listId, priority: value });
     }
   }
-  return { open, closed, stale: false, newStage };
+  return { open, closed, stale: false, newStages };
 }
 
 function isUnknownNumber(key: string, knownFields: ReadonlySet<string>): boolean {
