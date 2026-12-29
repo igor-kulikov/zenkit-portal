@@ -443,6 +443,8 @@ a.title:hover {
 .drop-after::after,
 .drop-before::before {
   position: absolute;
+  /* Иначе граница следующей строки разрезала бы линию. */
+  z-index: 1;
   right: 0;
   left: 0;
   height: 3px;

@@ -16,15 +16,22 @@ const apiKey = readFileSync(new URL("../../../.zenkit-portal/api-key.txt", impor
 const UNDATED_TASKS = 84;
 const UNDATED_SUBTASKS = 531;
 
+/** За минуту Zenkit забывает прежние запросы и снова разрешает полный лимит. */
+const LIMIT_RESET_MS = 61_000;
+
 const count = { requests: 0, limited: 0 };
+/** Обращались ли к Zenkit прежние проверки этого запуска. */
+let limitUsed = false;
 
 // Сессия одна на все проверки, как в портале: иначе она не учтёт запросы предыдущей проверки в лимите Zenkit.
-const { cache } = createSession({
+const { cache, priorities } = createSession({
   apiKey,
   clock: Date.now,
   scheduler: createScheduler(),
   fetch: async (input, init) => {
+    refuseWrites(String(input), init);
     count.requests++;
+    limitUsed = true;
     await preflight(String(input), init);
     const response = await fetch(input, init);
     if (response.status === 429) {
@@ -38,6 +45,14 @@ beforeEach(() => {
   count.requests = 0;
   count.limited = 0;
 });
+
+/** Проверка только читает: запрос, который изменил бы данные владельца, не отправляется. */
+function refuseWrites(url: string, init?: RequestInit): void {
+  const method = init?.method ?? "GET";
+  if (method !== "GET" && !(method === "POST" && /\/entries(\/filter)?$/.test(url))) {
+    throw new Error(`Проверка на настоящих данных не должна отправлять ${method}`);
+  }
+}
 
 /** Проверочный запрос, который браузер отправляет перед каждым запросом к Zenkit. */
 async function preflight(url: string, init?: RequestInit): Promise<void> {
@@ -122,4 +137,25 @@ test("элементы без даты", async () => {
   expect(snapshot.failedLists.length).toBe(0);
   expect(Math.abs(tasks - UNDATED_TASKS)).toBeLessThanOrEqual(UNDATED_TASKS * 0.05);
   expect(Math.abs(subtasks - UNDATED_SUBTASKS)).toBeLessThanOrEqual(UNDATED_SUBTASKS * 0.05);
+});
+
+// Стоит последней: ей нужен полный лимит запросов, как при первом открытии портала.
+test("экран приоритетов", { timeout: LIMIT_RESET_MS + 120_000 }, async () => {
+  if (limitUsed) {
+    await new Promise((resolve) => setTimeout(resolve, LIMIT_RESET_MS));
+  }
+
+  const started = performance.now();
+  await priorities.load();
+  const seconds = (performance.now() - started) / 1000;
+
+  const { snapshot, loadError, queue } = priorities.state();
+  console.log(
+    `Приоритеты: ${seconds.toFixed(1)} с, запросов ${count.requests}, ответов 429 — ${count.limited}, ` +
+      `списков ${snapshot?.lists.length}, папок ${snapshot?.folders.length}, открытых задач ${snapshot?.tasks.length}, ` +
+      `в очереди ${queue.length}, незагруженных списков ${snapshot?.failedLists.length}`,
+  );
+  expect(loadError).toBeNull();
+  expect(snapshot?.failedLists.length).toBe(0);
+  expect(seconds).toBeLessThan(15);
 });
