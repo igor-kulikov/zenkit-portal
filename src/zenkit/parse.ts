@@ -1,3 +1,5 @@
+import { PRIORITY_FIELD_NAME } from "../priorities/model";
+import type { ClosedTask, ListFields, OpenTask, TodoFolder } from "../priorities/model";
 import type { Checklist, HistoryEvent, Task, TaskList } from "../report/model";
 import { ZenkitError } from "./errors";
 
@@ -30,18 +32,43 @@ export function parseFolders(raw: unknown): Folder[] {
   return array(raw, "папки").map((item) => {
     const folder = object(item, "папка");
     const id = number(folder, "id");
-    const lists = array(folder.lists, "lists")
-      .map((list) => object(list, "список"))
-      .filter((list) => string(list, "resourceType") === "taskList" && required(list, "deprecated_at") === null)
-      .map((list) => ({
-        id: number(list, "id"),
-        shortId: string(list, "shortId"),
-        name: string(list, "name"),
-        folderId: id,
-      }));
+    const lists = activeLists(folder).map((list) => parseList(list, id));
     return { id, name: string(folder, "name"), lists };
   });
 }
+
+/** Папки с данными, которые нужны дереву на экране приоритетов. */
+export function parseTodoFolders(raw: unknown): TodoFolder[] {
+  return array(raw, "папки").map((item) => {
+    const folder = object(item, "папка");
+    const id = number(folder, "id");
+    return {
+      id,
+      name: string(folder, "name"),
+      parentId: optionalNumber(folder, "parentWorkspaceId"),
+      isFolder: string(folder, "resourceType") === "folder",
+      sortOrder: optionalNumber(folder, "sortOrder"),
+      lists: activeLists(folder).map((list) => ({
+        ...parseList(list, id),
+        sortOrder: optionalNumber(list, "sortOrder"),
+      })),
+    };
+  });
+}
+
+/** Списки To Do, которые не удалены и не в архиве. */
+function activeLists(folder: Json): Json[] {
+  return array(folder.lists, "lists")
+    .map((list) => object(list, "список"))
+    .filter((list) => string(list, "resourceType") === "taskList" && required(list, "deprecated_at") === null);
+}
+
+const parseList = (list: Json, folderId: number): TaskList => ({
+  id: number(list, "id"),
+  shortId: string(list, "shortId"),
+  name: string(list, "name"),
+  folderId,
+});
 
 export function parseStage(raw: unknown): Stage {
   const element = array(raw, "поля списка")
@@ -58,6 +85,87 @@ export function parseStage(raw: unknown): Stage {
     throw unexpected("этап с ролью done");
   }
   return { field: `${string(element, "uuid")}_categories`, doneIds: new Set(doneIds) };
+}
+
+/** Категория числового поля. */
+const NUMBER_CATEGORY = 2;
+
+export function parseListFields(raw: unknown): Omit<ListFields, "loadedAt"> {
+  const elements = array(raw, "поля списка").map((item) => object(item, "поле списка"));
+  const isNumber = (element: Json) => element.elementcategory === NUMBER_CATEGORY;
+  const named = elements.filter(({ name }) => typeof name === "string" && name.trim() === PRIORITY_FIELD_NAME);
+  // На всех устройствах выбирается одно и то же поле, даже если их несколько.
+  const [priority] = named.filter(isNumber).sort((a, b) => number(a, "id") - number(b, "id"));
+  return {
+    stage: parseStage(raw),
+    priority: priority !== undefined ? string(priority, "uuid") : named.length > 0 ? "wrong-type" : null,
+    numberFields: new Set(elements.filter(isNumber).map((element) => string(element, "uuid"))),
+  };
+}
+
+export interface PriorityTasks {
+  readonly open: readonly OpenTask[];
+  /** Закрытые задачи, у которых есть значение приоритета. */
+  readonly closed: readonly ClosedTask[];
+  /** Списки, задачи которых не сходятся с известными полями: поля изменились, их нужно прочитать заново. */
+  readonly staleLists: ReadonlySet<number>;
+}
+
+const NUMBER_KEY = /^([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})_number$/i;
+
+/** Задачи списков, поля которых известны; остальные пропускаются. */
+export function parsePriorityTasks(
+  raw: unknown,
+  fieldsByList: ReadonlyMap<number, Omit<ListFields, "loadedAt">>,
+): PriorityTasks {
+  const open: OpenTask[] = [];
+  const closed: ClosedTask[] = [];
+  const staleLists = new Set<number>();
+
+  for (const item of array(raw, "задачи")) {
+    const task = object(item, "задача");
+    const listId = number(task, "listId");
+    const fields = fieldsByList.get(listId);
+    if (fields === undefined) {
+      continue;
+    }
+    const { stage, priority, numberFields } = fields;
+    const priorityKey = priority === null || priority === "wrong-type" ? null : `${priority}_number`;
+    if (
+      task[stage.field] === undefined ||
+      (priorityKey !== null && task[priorityKey] === undefined) ||
+      Object.keys(task).some((key) => isUnknownNumber(key, numberFields))
+    ) {
+      staleLists.add(listId);
+      continue;
+    }
+    const shortId = string(task, "shortId");
+    const value = priorityKey === null ? null : priorityValue(task[priorityKey]);
+    if (!array(task[stage.field], "этапы задачи").some((id) => stage.doneIds.has(id as number))) {
+      open.push({
+        shortId,
+        listId,
+        title: string(task, "displayString"),
+        sortOrder: numeric(task.sortOrder, "sortOrder"),
+        priority: value,
+      });
+    } else if (value !== null) {
+      closed.push({ shortId, listId, priority: value });
+    }
+  }
+  return { open, closed, staleLists };
+}
+
+function isUnknownNumber(key: string, numberFields: ReadonlySet<string>): boolean {
+  const uuid = NUMBER_KEY.exec(key)?.[1];
+  return uuid !== undefined && !numberFields.has(uuid);
+}
+
+function priorityValue(value: unknown): number | null {
+  if (value !== null && !Number.isFinite(value)) {
+    throw unexpected("значение приоритета");
+  }
+  return value as number | null;
 }
 
 export function parseTasks(raw: unknown, stage: Stage): Task[] {
@@ -207,6 +315,20 @@ function number(source: Json, field: string): number {
     throw unexpected(field);
   }
   return value;
+}
+
+/** Число, которое Zenkit может прислать и строкой. */
+function numeric(value: unknown, field: string): number {
+  const result = typeof value === "string" && value.trim() !== "" ? Number(value) : value;
+  if (typeof result !== "number" || !Number.isFinite(result)) {
+    throw unexpected(field);
+  }
+  return result;
+}
+
+function optionalNumber(source: Json, field: string): number | null {
+  const value = source[field] ?? null;
+  return value === null ? null : numeric(value, field);
 }
 
 function time(source: Json, field: string): number {

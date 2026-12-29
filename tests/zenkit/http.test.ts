@@ -69,6 +69,7 @@ describe("белый список", () => {
     ["GET", "/lists/10/elements"],
     ["GET", "/workspaces/1/activities?limit=20&skip=0"],
     ["POST", "/lists/10/entries/filter"],
+    ["POST", "/users/me/entries"],
   ])("%s %s разрешён", async (method, path) => {
     const { http, fetch } = setup(json([]));
     await (method === "GET" ? http.get(path) : http.post(path, {}));
@@ -90,6 +91,162 @@ describe("белый список", () => {
     const { http, fetch } = setup(json([]));
     const error = await failure(method === "GET" ? http.get(path) : http.post(path, {}));
     expect(error.reason).toBe("rejected");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe("запись", () => {
+  const VALUE = "/lists/10/entries/task-1_A";
+  const FIELD = "/lists/10/elements";
+  const UUID = "0a1b2c3d-0000-4000-8000-0123456789ab";
+  const NUMBER = `${UUID}_number`;
+  const newField = { uuid: UUID, name: "Сквозной приоритет", elementcategory: 2, elementData: {} };
+
+  test.each([1500, -0.5, 0, null])("значение приоритета %s отправляется", async (value) => {
+    const { http, fetch } = setup(json({ [NUMBER]: value }));
+    await expect(http.put(VALUE, { [NUMBER]: value })).resolves.toEqual({ [NUMBER]: value });
+    const [url, init] = fetch.mock.calls[0]!;
+    expect(url).toBe(`https://base.zenkit.com/api/v1${VALUE}`);
+    expect(init).toMatchObject({ method: "PUT", body: JSON.stringify({ [NUMBER]: value }) });
+  });
+
+  test("поле приоритета отправляется", async () => {
+    const { http, fetch } = setup(json([], 201));
+    await http.post(FIELD, [newField]);
+    expect(fetch.mock.calls[0]![1]).toMatchObject({ method: "POST", body: JSON.stringify([newField]) });
+  });
+
+  test.each<[string, string, unknown]>([
+    ["два поля", VALUE, { [NUMBER]: 1, "0a1b2c3d-0000-4000-8000-0123456789ac_number": 2 }],
+    ["лишнее свойство", VALUE, { [NUMBER]: 1, displayString: "x" }],
+    ["нечисловое поле", VALUE, { [`${UUID}_text`]: 1 }],
+    ["поле без uuid", VALUE, { sort_number: 1 }],
+    ["название задачи", VALUE, { displayString: "x" }],
+    ["строка", VALUE, { [NUMBER]: "1" }],
+    ["логическое значение", VALUE, { [NUMBER]: true }],
+    ["NaN", VALUE, { [NUMBER]: Number.NaN }],
+    ["Infinity", VALUE, { [NUMBER]: Infinity }],
+    ["нет значения", VALUE, { [NUMBER]: undefined }],
+    ["пустой объект", VALUE, {}],
+    ["массив", VALUE, [{ [NUMBER]: 1 }]],
+    ["не объект", VALUE, null],
+    ["другой адрес: список", "/lists/10", { [NUMBER]: 1 }],
+    ["другой адрес: поле", `/lists/10/elements/5`, { [NUMBER]: 1 }],
+    ["другой адрес: продолжение", `${VALUE}/comments`, { [NUMBER]: 1 }],
+    ["другой адрес: выход из каталога", "/lists/10/entries/..", { [NUMBER]: 1 }],
+  ])("PUT отклоняется до отправки: %s", async (_name, path, body) => {
+    const { http, fetch } = setup(json({}));
+    expect((await failure(http.put(path, body))).reason).toBe("rejected");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  test.each<[string, unknown]>([
+    ["другое название", [{ ...newField, name: "Приоритет" }]],
+    ["другой вид", [{ ...newField, elementcategory: 1 }]],
+    ["лишнее свойство", [{ ...newField, resourceRole: "stage" }]],
+    ["настройки поля", [{ ...newField, elementData: { min: 1 } }]],
+    ["настройки поля — массив", [{ ...newField, elementData: [] }]],
+    ["неверный uuid", [{ ...newField, uuid: "field" }]],
+    ["нет uuid", [{ name: newField.name, elementcategory: 2, elementData: {} }]],
+    ["два поля", [newField, newField]],
+    ["ни одного поля", []],
+    ["не массив", newField],
+  ])("поле отклоняется до отправки: %s", async (_name, body) => {
+    const { http, fetch } = setup(json([]));
+    expect((await failure(http.post(FIELD, body))).reason).toBe("rejected");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  const write = (http: Http) => http.put(VALUE, { [NUMBER]: 1 });
+  const addField = (http: Http) => http.post(FIELD, [newField]);
+
+  test("403 на запись — список нельзя изменять, на чтение — обычный отказ", async () => {
+    expect((await failure(write(setup(status(403)).http))).reason).toBe("forbidden");
+    expect((await failure(addField(setup(status(403)).http))).reason).toBe("forbidden");
+    expect((await failure(setup(status(403)).http.post("/users/me/entries", {}))).reason).toBe("rejected");
+  });
+
+  test.each([400, 401, 404])("ответ %i на запись — отказ без повтора", async (code) => {
+    const { http, fetch } = setup(status(code));
+    expect((await failure(write(http))).reason).toBe("rejected");
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  test("значение отправляется снова после 429, 5xx и обрыва связи", async () => {
+    const { http, fetch, sleep } = setup(new TypeError("Failed to fetch"), status(503), json({ ok: true }));
+    await expect(write(http)).resolves.toEqual({ ok: true });
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(sleep.mock.calls).toEqual([[1000], [3000]]);
+
+    const broken = setup(new TypeError("Failed to fetch"));
+    expect((await failure(write(broken.http))).reason).toBe("unavailable");
+    expect(broken.fetch).toHaveBeenCalledTimes(3);
+  });
+
+  test("без интернета значение не отправляется снова", async () => {
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    const { http, fetch } = setup(new TypeError("Failed to fetch"));
+    expect((await failure(write(http))).reason).toBe("offline");
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  test("по истечении времени ожидания значение не отправляется снова", async () => {
+    vi.useFakeTimers();
+    const fetch = vi.fn<typeof globalThis.fetch>(
+      (_url, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+        }),
+    );
+    const result = failure(write(createHttp({ apiKey: KEY, fetch, sleep: async () => undefined })));
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect((await result).reason).toBe("unavailable");
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  test.each<[string, Reply]>([
+    ["429", status(429)],
+    ["503", status(503)],
+    ["обрыва связи", new TypeError("Failed to fetch")],
+  ])("создание поля не повторяется после %s", async (_name, reply) => {
+    const { http, fetch } = setup(reply);
+    expect((await failure(addField(http))).reason).toBe("unavailable");
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+});
+
+describe("folderOrder", () => {
+  test("отдаёт только массив номеров", async () => {
+    const { http, fetch } = setup(json({ apiKey: KEY, settings: { sortedWorkspaceIds: [3, 1, 2], other: KEY } }));
+    await expect(http.folderOrder()).resolves.toEqual([3, 1, 2]);
+    expect(fetch.mock.calls[0]![0]).toBe("https://base.zenkit.com/api/v1/users/me");
+  });
+
+  test.each<[string, Response]>([
+    ["настроек нет", json({ apiKey: KEY })],
+    ["порядка нет", json({ settings: {} })],
+    ["null", json({ settings: { sortedWorkspaceIds: null } })],
+    ["не массив", json({ settings: { sortedWorkspaceIds: KEY } })],
+    ["не номера", json({ settings: { sortedWorkspaceIds: [1, KEY] } })],
+    ["ответ null", json(null)],
+    ["не JSON", new Response(KEY)],
+  ])("порядок не задан: %s", async (_name, reply) => {
+    await expect(setup(reply).http.folderOrder()).resolves.toBeNull();
+  });
+
+  test.each([
+    [401, "key-rejected"],
+    [403, "key-rejected"],
+    [404, "rejected"],
+    [503, "unavailable"],
+  ])("ответ %i — %s", async (code, reason) => {
+    expect((await failure(setup(status(code)).http.folderOrder())).reason).toBe(reason);
+  });
+
+  test("ключ с недопустимыми символами не отправляется", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>();
+    const http = createHttp({ apiKey: "ключ", fetch, sleep: async () => undefined });
+    expect((await failure(http.folderOrder())).reason).toBe("key-rejected");
     expect(fetch).not.toHaveBeenCalled();
   });
 });
@@ -263,7 +420,12 @@ test("ключа нет ни в ошибках, ни в консоли", async (
     await failure(setup(status(500)).http.get(FOLDERS)),
     await failure(setup(new Response(KEY)).http.get(FOLDERS)),
     await failure(setup().http.get("/lists/1")),
+    await failure(setup(json({ apiKey: KEY }, 401)).http.folderOrder()),
+    await failure(setup(json({ apiKey: KEY }, 500)).http.folderOrder()),
+    await failure(setup().http.put("/lists/1/entries/a", { name: KEY })),
   ];
+  // Ответ, который не удалось разобрать, тоже не должен попасть в консоль.
+  await setup(new Response(KEY)).http.folderOrder();
 
   for (const error of errors) {
     const everything = [error.message, error.stack, String(error.cause), JSON.stringify(error)].join("\n");

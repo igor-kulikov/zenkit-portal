@@ -1,10 +1,23 @@
 import { describe, expect, test } from "vitest";
 import { ZenkitError } from "../../src/zenkit/errors";
-import { parseEvent, parseFeedPage, parseFolders, parseStage, parseTasks } from "../../src/zenkit/parse";
+import {
+  parseEvent,
+  parseFeedPage,
+  parseFolders,
+  parseListFields,
+  parsePriorityTasks,
+  parseStage,
+  parseTasks,
+  parseTodoFolders,
+} from "../../src/zenkit/parse";
+import { LISTS, priorityUuid } from "../fake/fakeZenkit";
 import page1 from "../fixtures/activities-page1.json";
 import page2 from "../fixtures/activities-page2.json";
+import elementsWithPriority from "../fixtures/elements-priority.json";
 import elements from "../fixtures/elements.json";
+import entriesWithPriority from "../fixtures/entries-priority.json";
 import entries from "../fixtures/entries.json";
+import nestedFolders from "../fixtures/folders-priority.json";
 import folders from "../fixtures/folders.json";
 
 const stage = parseStage(elements);
@@ -110,6 +123,126 @@ describe("parseTasks", () => {
     expectUnexpected(() => parseTasks(withChecklist({ uuid: "x" }), stage));
     expectUnexpected(() => parseTasks(withChecklist({ uuid: "x", items: [{ text: "а" }] }), stage));
     expectUnexpected(() => parseTasks(withChecklist({ uuid: "x", items: [{ checked: true }] }), stage));
+  });
+});
+
+describe("parseTodoFolders", () => {
+  test("вложенность, порядок и вид папок", () => {
+    const parsed = parseTodoFolders([...folders, ...nestedFolders]);
+    expect(parsed.map(({ lists, ...folder }) => folder)).toEqual([
+      { id: 1, name: "Дом", parentId: null, isFolder: true, sortOrder: 1 },
+      { id: 2, name: "Работа", parentId: null, isFolder: true, sortOrder: 2 },
+      { id: 3, name: "Пустая папка", parentId: null, isFolder: true, sortOrder: null },
+      { id: 4, name: "Дача", parentId: 1, isFolder: true, sortOrder: 1 },
+      { id: 5, name: "Общие документы", parentId: null, isFolder: false, sortOrder: 3 },
+      { id: 6, name: "Клиенты", parentId: 2, isFolder: true, sortOrder: 1 },
+    ]);
+    expect(parsed[0]?.lists).toEqual([
+      { id: 11, shortId: "def", name: "Ремонт", folderId: 1, sortOrder: 2 },
+      { id: 10, shortId: "abc", name: "Покупки", folderId: 1, sortOrder: 1 },
+    ]);
+    expect(parsed[3]?.lists).toEqual([{ id: 30, shortId: "mno", name: "Огород", folderId: 4, sortOrder: null }]);
+  });
+
+  test("неожиданный ответ", () => {
+    expectUnexpected(() => parseTodoFolders({}));
+    for (const field of ["id", "name", "lists", "resourceType"]) {
+      expectUnexpected(() => parseTodoFolders([without(folders[0]!, field)]));
+    }
+    expectUnexpected(() => parseTodoFolders([{ ...folders[0], sortOrder: "первая" }]));
+  });
+});
+
+describe("parseListFields", () => {
+  const PRIORITY = priorityUuid(LISTS.shopping);
+  const OTHER = priorityUuid(LISTS.repair);
+  const element = (fields: object) => ({ ...elementsWithPriority[2]!, ...fields });
+  const priorityOf = (...added: object[]) => parseListFields([...elements, ...added]).priority;
+
+  test("этап, поле приоритета и все числовые поля", () => {
+    expect(parseListFields([...elementsWithPriority, element({ id: 50, uuid: OTHER, name: "Цена" })])).toEqual({
+      stage,
+      priority: PRIORITY,
+      numberFields: new Set([PRIORITY, OTHER]),
+    });
+    expect(parseListFields(elements)).toEqual({ stage, priority: null, numberFields: new Set() });
+  });
+
+  test("пробелы по краям названия не учитываются, другое название не подходит", () => {
+    expect(priorityOf(element({ name: "  Сквозной приоритет " }))).toBe(PRIORITY);
+    expect(priorityOf(element({ name: "Приоритет" }))).toBeNull();
+  });
+
+  test("из нескольких числовых полей берётся поле с наименьшим id, нечисловые не учитываются", () => {
+    const text = element({ id: 1, uuid: "text-uuid", elementcategory: 1 });
+    expect(priorityOf(text, element({ id: 9 }), element({ id: 8, uuid: OTHER }))).toBe(OTHER);
+  });
+
+  test("поле только нечислового вида", () => {
+    expect(priorityOf(element({ elementcategory: 1 }))).toBe("wrong-type");
+  });
+
+  test("неожиданный ответ", () => {
+    expectUnexpected(() => parseListFields({}));
+    expectUnexpected(() => parseListFields([element({})]));
+    expectUnexpected(() => priorityOf(without(element({}), "uuid")));
+  });
+});
+
+describe("parsePriorityTasks", () => {
+  const KEY = `${priorityUuid(LISTS.shopping)}_number`;
+  const shopping = parseListFields(elementsWithPriority);
+  const project = parseListFields(elements);
+  const fields = new Map([
+    [LISTS.shopping as number, shopping],
+    [LISTS.project as number, project],
+  ]);
+  const food = entries[0]!;
+  const parse = (...tasks: object[]) => parsePriorityTasks(tasks, fields);
+
+  test("открытые задачи; закрытые — только со значением; список с неизвестными полями пропущен", () => {
+    const { open, closed, staleLists } = parsePriorityTasks([...entries, ...entriesWithPriority], fields);
+    expect(open).toEqual([
+      { shortId: "t-food", listId: 10, title: "Продукты на неделю", sortOrder: -3, priority: 2000 },
+      { shortId: "t-report", listId: 20, title: "Подготовить презентацию", sortOrder: 1, priority: null },
+      { shortId: "t-coffee", listId: 10, title: "Купить кофе в зёрнах", sortOrder: -4, priority: null },
+      { shortId: "t-lamp", listId: 10, title: "Лампочки для кухни", sortOrder: -0.5, priority: 4000 },
+      { shortId: "t-slides", listId: 20, title: "Отрепетировать доклад", sortOrder: -1, priority: null },
+    ]);
+    expect(closed).toEqual([{ shortId: "t-gift", listId: 10, priority: 1500 }]);
+    expect(staleLists).toEqual(new Set());
+  });
+
+  test("подзадач в результате нет", () => {
+    expect(JSON.stringify(parse(food))).not.toContain("Хлеб");
+  });
+
+  test("чек-листы не нужны", () => {
+    expect(parse(without(food, "checklists")).open).toHaveLength(1);
+  });
+
+  test.each<[string, object]>([
+    ["нет ключа этапа", without(food, "stage-uuid_categories")],
+    ["нет ключа поля приоритета", without(food, KEY)],
+    ["есть неизвестное числовое поле", { ...food, [`${priorityUuid(99)}_number`]: null }],
+  ])("поля списка устарели: %s", (_name, task) => {
+    const { open, closed, staleLists } = parse(task);
+    expect([open, closed]).toEqual([[], []]);
+    expect(staleLists).toEqual(new Set([10]));
+  });
+
+  test("в списке без поля приоритета новое числовое поле — тоже признак", () => {
+    expect(parse({ ...food, listId: LISTS.project }).staleLists).toEqual(new Set([20]));
+  });
+
+  test("неожиданный ответ", () => {
+    expectUnexpected(() => parsePriorityTasks({}, fields));
+    for (const field of ["shortId", "listId", "displayString", "sortOrder"]) {
+      expectUnexpected(() => parse(without(food, field)));
+    }
+    expectUnexpected(() => parse({ ...food, sortOrder: "" }));
+    expectUnexpected(() => parse({ ...food, [KEY]: "2000" }));
+    expectUnexpected(() => parse({ ...food, "stage-uuid_categories": null }));
   });
 });
 

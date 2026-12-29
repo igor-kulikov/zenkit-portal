@@ -17,7 +17,9 @@ function setup(replies: Record<string, unknown[]>) {
   const http = {
     get: vi.fn(next),
     post: vi.fn((path: string, _body: unknown) => next(path)),
+    put: vi.fn((path: string, _body: unknown) => next(path)),
     checkKey: vi.fn(async () => undefined),
+    folderOrder: vi.fn(async (): Promise<number[] | null> => [2, 1]),
   } satisfies Http;
   return { http, api: createApi(http) };
 }
