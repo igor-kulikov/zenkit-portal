@@ -8,6 +8,7 @@ const screens: [string, ScreenRoute][] = [
   ["./", { view: "report", date: null }],
   ["./?date=2026-12-24", { view: "report", date: "2026-12-24" }],
   ["./?view=undated", { view: "undated" }],
+  ["./?view=priorities", { view: "priorities" }],
   ["./?view=settings", { view: "settings" }],
 ];
 

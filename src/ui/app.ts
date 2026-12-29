@@ -1,4 +1,5 @@
 import { createSession } from "../loading/session";
+import type { PriorityState } from "../loading/priorityStore";
 import type { Session } from "../loading/session";
 import { dayBounds, shiftDate } from "../report/dayBounds";
 import { buildDayReport } from "../report/dayReport";
@@ -9,12 +10,17 @@ import { ZenkitError } from "../zenkit/errors";
 import type { ZenkitErrorReason } from "../zenkit/errors";
 import { createScheduler } from "../zenkit/scheduler";
 import { dateOf } from "./dates";
+import { syncChildren } from "./dom";
 import { errorText } from "./errorText";
 import { keyView } from "./keyView";
+import { createPrioritiesView } from "./prioritiesView";
+import type { PrioritiesView } from "./prioritiesView";
 import { createReportView } from "./reportView";
 import type { ReportState, ReportView } from "./reportView";
 import { parseRoute, routeUrl } from "./route";
 import type { ScreenRoute } from "./route";
+import { createTabs } from "./tabs";
+import type { Tab } from "./tabs";
 import { undatedView } from "./undatedView";
 import type { UndatedState } from "./undatedView";
 
@@ -41,6 +47,10 @@ export function startApp({ root, fetch, clock }: AppOptions): void {
 
   let session = savedSession();
   let reportView: ReportView | null = null;
+  let prioritiesView: PrioritiesView | null = null;
+  const tabs = createTabs(navigate);
+  /** Отчёт, который открыт сейчас или был открыт последним: к нему возвращает вкладка. */
+  let lastReport: ScreenRoute = { view: "report", date: null };
   /** Номер показанного экрана. По нему законченная загрузка узнаёт, что пользователь уже ушёл. */
   let screen = 0;
   /**
@@ -58,6 +68,14 @@ export function startApp({ root, fetch, clock }: AppOptions): void {
     show();
   }
 
+  /** Ставит экран на страницу; `tab` — открытая вкладка, `null` — экран без вкладок. */
+  function place(view: HTMLElement, tab: Tab | null): void {
+    if (tab !== null) {
+      tabs.show(tab, lastReport);
+    }
+    syncChildren(root, tab === null ? [view] : [tabs.element, view]);
+  }
+
   /** Показывает экран, который соответствует адресу. */
   function show(): void {
     screen++;
@@ -68,7 +86,10 @@ export function startApp({ root, fetch, clock }: AppOptions): void {
       showKeyScreen(null);
     } else if (route.view === "undated") {
       void showUndated(session);
+    } else if (route.view === "priorities") {
+      showPriorities(session);
     } else {
+      lastReport = route.view === "report" ? route : { view: "report", date: null };
       reportToday = { date: today, start: dayBounds(today).start };
       waitForMidnight();
       if (route.view === "bad-date") {
@@ -94,7 +115,7 @@ export function startApp({ root, fetch, clock }: AppOptions): void {
   }
 
   async function showUndated({ cache }: Session): Promise<void> {
-    const render = (state: UndatedState) => root.replaceChildren(undatedView({ state, navigate, onRetry: show }));
+    const render = (state: UndatedState) => place(undatedView({ state, navigate, onRetry: show }), "report");
     render({ status: "loading" });
     await whileShown(
       async (): Promise<UndatedState> => {
@@ -106,6 +127,33 @@ export function startApp({ root, fetch, clock }: AppOptions): void {
       render,
       (reason) => render({ status: "error", reason }),
     );
+  }
+
+  function showPriorities({ priorities }: Session): void {
+    if (prioritiesView === null) {
+      prioritiesView = createPrioritiesView({
+        navigate,
+        onMove: priorities.move,
+        onRefresh: () => void priorities.load(),
+        onDismiss: priorities.dismissFailure,
+      });
+      // Экран обновляется и тогда, когда открыта другая вкладка: сохранение там продолжается.
+      priorities.subscribe(() => renderPriorities(priorities.state()));
+    }
+    const { snapshot, loadError } = priorities.state();
+    prioritiesView.render(priorities.state());
+    place(prioritiesView.element, "priorities");
+    if (snapshot === null || loadError === "key-rejected") {
+      void priorities.load({ automatic: true });
+    }
+  }
+
+  function renderPriorities(state: PriorityState): void {
+    prioritiesView?.render(state);
+    if (state.loadError === "key-rejected" && prioritiesView?.element.parentElement === root) {
+      screen++;
+      showKeyScreen(errorText(state.loadError));
+    }
   }
 
   /** Загружает данные и показывает результат, если экран за это время не сменился. */
@@ -152,15 +200,11 @@ export function startApp({ root, fetch, clock }: AppOptions): void {
       onRetry: show,
     });
     reportView.render(state, dateOf(clock()));
-    if (reportView.element.parentElement !== root) {
-      root.replaceChildren(reportView.element);
-    }
+    place(reportView.element, "report");
   }
 
   function showKeyScreen(message: string | null): void {
-    root.replaceChildren(
-      keyView({ hasSavedKey: session !== null, message, onSave, onDelete, navigate }),
-    );
+    place(keyView({ hasSavedKey: session !== null, message, onSave, onDelete, navigate }), null);
   }
 
   async function onSave(input: string): Promise<string | null> {
@@ -201,8 +245,9 @@ export function startApp({ root, fetch, clock }: AppOptions): void {
   function replaceSession(next: Session | null): void {
     session?.close();
     session = next;
-    // Прежний экран отчёта содержит данные о задачах.
+    // Прежние экраны содержат данные о задачах.
     reportView = null;
+    prioritiesView = null;
   }
 
   /** Если наступил новый день или сменился часовой пояс, обновляет экран отчёта. */
@@ -230,7 +275,15 @@ export function startApp({ root, fetch, clock }: AppOptions): void {
     midnightTimer = setTimeout(checkDay, dayBounds(dateOf(now)).end - now);
   }
 
+  /** Закрытое окно прервало бы сохранение порядка. */
+  function confirmLeaving(event: BeforeUnloadEvent): void {
+    if (session?.priorities.state().saving === "saving") {
+      event.preventDefault();
+    }
+  }
+
   window.addEventListener("popstate", show);
+  window.addEventListener("beforeunload", confirmLeaving);
   // Таймер полуночи не срабатывает вовремя, если устройство спало, поэтому день проверяется и при возврате.
   document.addEventListener("visibilitychange", checkDay);
   window.addEventListener("focus", checkDay);

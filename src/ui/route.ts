@@ -4,6 +4,7 @@ export type ScreenRoute =
   /** `date` равна `null`, если в адресе её нет: это отчёт за сегодня, какой бы день ни наступил. */
   | { readonly view: "report"; readonly date: string | null }
   | { readonly view: "undated" }
+  | { readonly view: "priorities" }
   | { readonly view: "settings" };
 
 export type BadDate = "future" | "invalid";
@@ -14,7 +15,7 @@ export type Route = ScreenRoute | { readonly view: "bad-date"; readonly problem:
 export function parseRoute(search: string, today: string): Route {
   const params = new URLSearchParams(search);
   const view = params.get("view");
-  if (view === "undated" || view === "settings") {
+  if (view === "undated" || view === "priorities" || view === "settings") {
     return { view };
   }
   const text = params.get("date");

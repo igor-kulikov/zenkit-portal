@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { MockInstance } from "vitest";
 import { startApp } from "../../src/ui/app";
-import { FAKE_NOW, fakeZenkit, json, WRONG_KEY } from "../fake/fakeZenkit";
+import { createFakeZenkit, FAKE_NOW, json, WRONG_KEY } from "../fake/fakeZenkit";
+import type { FakeZenkit, Override } from "../fake/fakeZenkit";
 import { byText, clickButton, clickLink, hasButton, hasLink, isDisabled, outline, submitKey } from "./screen";
 
 const KEY = "good-secret-key";
@@ -11,8 +12,9 @@ const DAY_MS = 86_400_000;
 let root: HTMLElement;
 let now: number;
 /** Ответ вместо обычного; меняется по ходу теста. */
-let override: (path: string) => Response | Promise<Response> | undefined;
+let override: Override;
 let requests: string[];
+let zenkit: FakeZenkit;
 let listeners: MockInstance<(type: string, listener: EventListenerOrEventListenerObject) => void>[];
 
 beforeEach(() => {
@@ -22,6 +24,10 @@ beforeEach(() => {
   now = FAKE_NOW;
   override = () => undefined;
   requests = [];
+  zenkit = createFakeZenkit((path, method) => {
+    requests.push(path);
+    return override(path, method);
+  });
   listeners = [vi.spyOn(window, "addEventListener"), vi.spyOn(document, "addEventListener")];
 });
 
@@ -40,14 +46,7 @@ function start(url = "/", key: string | null = KEY) {
     localStorage.setItem(STORAGE_NAME, key);
   }
   history.replaceState(null, "", url);
-  startApp({
-    root,
-    clock: () => now,
-    fetch: fakeZenkit((path) => {
-      requests.push(path);
-      return override(path);
-    }),
-  });
+  startApp({ root, clock: () => now, fetch: zenkit.fetch });
 }
 
 const address = () => location.pathname + location.search;
@@ -401,6 +400,290 @@ describe("ключ", () => {
     clickLink(root, "Элементы без даты закрытия");
     await shows("1 задача и 2 подзадачи");
     expect(document.documentElement.outerHTML).not.toContain(KEY);
+  });
+});
+
+const pause = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+/** Названия вкладок; открытая — в квадратных скобках. */
+const tabs = () =>
+  [...root.querySelectorAll('nav[aria-label="Разделы портала"] a')].map((link) =>
+    link.getAttribute("aria-current") === "page" ? `[${link.textContent}]` : link.textContent,
+  );
+const queue = () => [...root.querySelectorAll(".queue-row .title")].map((link) => link.textContent);
+const showsQueue = (...titles: string[]) => vi.waitFor(() => expect(queue()).toEqual(titles));
+const press = (label: string) => root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!.click();
+const START = ["Выбрать плитку", "Продукты на неделю", "Подписать договор аренды", "Лампочки для кухни"];
+const isWrite = (method: string) => method === "PUT";
+
+describe("вкладки", () => {
+  test("портал открывается на закрытых задачах, вкладка в адресе", async () => {
+    start();
+    expect(tabs()).toEqual(["[Закрытые задачи]", "Приоритизация"]);
+    await showsReport("25 декабря 2026, пятница");
+    clickLink(root, "Приоритизация");
+    expect(address()).toBe("/?view=priorities");
+    expect(tabs()).toEqual(["Закрытые задачи", "[Приоритизация]"]);
+    expect(heading()).toBe("Приоритизация задач");
+    await showsQueue(...START);
+  });
+
+  test("обновление страницы оставляет вкладку приоритетов, возврат открывает отчёт за сегодня", async () => {
+    start("/?view=priorities");
+    expect(tabs()).toEqual(["Закрытые задачи", "[Приоритизация]"]);
+    await showsQueue(...START);
+    clickLink(root, "Закрытые задачи");
+    expect(address()).toBe("/");
+    await showsReport("25 декабря 2026, пятница");
+  });
+
+  test("возврат к выбранному дню", async () => {
+    start();
+    pickDate("2026-12-24");
+    clickLink(root, "Приоритизация");
+    clickLink(root, "Закрытые задачи");
+    await showsReport("24 декабря 2026, четверг");
+    expect(address()).toBe("/?date=2026-12-24");
+  });
+
+  test.each([
+    ["/", "26 декабря 2026, суббота", "/"],
+    ["/?date=2026-12-25", "25 декабря 2026, пятница", "/?date=2026-12-25"],
+  ])("возврат к %s после полуночи — %s", async (url, day, expected) => {
+    start(url);
+    await showsReport("25 декабря 2026, пятница");
+    clickLink(root, "Приоритизация");
+    await showsQueue(...START);
+    now += DAY_MS;
+    clickLink(root, "Закрытые задачи");
+    await showsReport(day);
+    expect(address()).toBe(expected);
+  });
+
+  test("экран элементов без даты — на вкладке отчёта, она ведёт к отчёту", async () => {
+    start("/?date=2026-12-24");
+    clickLink(root, "Элементы без даты закрытия");
+    expect(tabs()).toEqual(["[Закрытые задачи]", "Приоритизация"]);
+    clickLink(root, "Приоритизация");
+    clickLink(root, "Закрытые задачи");
+    await showsReport("24 декабря 2026, четверг");
+  });
+
+  test("«Назад» и «Вперёд» переключают вкладки", async () => {
+    start("/?date=2026-12-24");
+    clickLink(root, "Приоритизация");
+    await showsQueue(...START);
+    history.back();
+    await showsReport("24 декабря 2026, четверг");
+    history.forward();
+    await showsQueue(...START);
+    expect(tabs()).toEqual(["Закрытые задачи", "[Приоритизация]"]);
+  });
+
+  test("без ключа и на экране ключа вкладок нет", async () => {
+    start("/?view=priorities", null);
+    expect(heading()).toBe("Ключ Zenkit");
+    expect(tabs()).toEqual([]);
+    submitKey(root, KEY);
+    await showsQueue(...START);
+    expect(tabs()).toHaveLength(2);
+    clickLink(root, "Ключ Zenkit");
+    expect(tabs()).toEqual([]);
+    clickLink(root, "Вернуться к отчёту");
+    await showsReport("25 декабря 2026, пятница");
+    expect(hasLink(root, "Ключ Zenkit")).toBe(true);
+  });
+
+  test("вкладки видны при загрузке и при ошибке", async () => {
+    override = () => json({}, 404);
+    start("/?view=priorities");
+    expect(root.textContent).toContain("Загружаем данные из Zenkit…");
+    expect(tabs()).toHaveLength(2);
+    await shows("Не удалось получить данные из Zenkit: запрос отклонён");
+    expect(tabs()).toHaveLength(2);
+    expect(hasLink(root, "Ключ Zenkit")).toBe(true);
+    override = () => undefined;
+    clickButton(root, "Повторить");
+    await showsQueue(...START);
+  });
+});
+
+describe("приоритеты", () => {
+  const openScreen = async () => {
+    start("/?view=priorities");
+    await showsQueue(...START);
+  };
+
+  test("перемещение видно сразу и сохраняется", async () => {
+    await openScreen();
+    press("В начало: Лампочки для кухни");
+    const moved = [START[3]!, ...START.slice(0, 3)];
+    expect(queue()).toEqual(moved);
+    expect(root.textContent).toContain("Сохраняем…");
+    await shows("Порядок сохранён");
+    // Другое устройство видит тот же порядок.
+    const other = document.createElement("main");
+    startApp({ root: other, clock: () => now, fetch: zenkit.fetch });
+    await vi.waitFor(() =>
+      expect([...other.querySelectorAll(".queue-row .title")].map((link) => link.textContent)).toEqual(moved),
+    );
+  });
+
+  test("сохранение продолжается на другой вкладке", async () => {
+    await openScreen();
+    let release = () => {};
+    override = (_path, method) =>
+      isWrite(method) ? new Promise((_resolve, reject) => (release = () => reject(new Error()))) : undefined;
+    press("В начало: Лампочки для кухни");
+    press("Убрать: Продукты на неделю");
+    clickLink(root, "Закрытые задачи");
+    await showsReport("25 декабря 2026, пятница");
+    override = () => undefined;
+    release();
+    const food = zenkit.entries.find(({ shortId }) => shortId === "t-food")!;
+    await vi.waitFor(() => expect(food["00000000-0000-4000-8000-000000000010_number"]).toBeNull(), 3000);
+    expect(heading()).toBe("25 декабря 2026, пятница");
+    clickLink(root, "Приоритизация");
+    expect(root.textContent).toContain("Порядок сохранён");
+    expect(queue()).toEqual([START[3], START[0], START[2]]);
+  });
+
+  test("браузер спрашивает подтверждение, только пока идёт сохранение", async () => {
+    const leaving = () => {
+      const event = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    await openScreen();
+    expect(leaving()).toBe(false);
+    press("В начало: Лампочки для кухни");
+    expect(leaving()).toBe(true);
+    clickLink(root, "Закрытые задачи");
+    expect(leaving()).toBe(true);
+    clickLink(root, "Приоритизация");
+    await shows("Порядок сохранён");
+    expect(leaving()).toBe(false);
+  });
+
+  test("сбой: сообщение, которое можно закрыть", async () => {
+    await openScreen();
+    override = (_path, method) => (isWrite(method) ? json({}, 403) : undefined);
+    press("В начало: Лампочки для кухни");
+    await shows("Zenkit не разрешает изменять список «Покупки»");
+    expect(queue()).toEqual(START);
+    clickButton(root, "Закрыть");
+    expect(root.querySelector("[role=alert]")).toBeNull();
+  });
+
+  test("непринятый ключ открывает экран ключа, после нового — снова приоритеты", async () => {
+    start("/?view=priorities", WRONG_KEY);
+    await shows("Zenkit не принял ключ");
+    expect(heading()).toBe("Ключ Zenkit");
+    submitKey(root, KEY);
+    await showsQueue(...START);
+  });
+
+  test("ключ отозвали во время работы: экран ключа вместо сообщения о сбое", async () => {
+    await openScreen();
+    override = () => json({}, 401);
+    press("В начало: Лампочки для кухни");
+    await shows("Zenkit не принял ключ");
+    expect(heading()).toBe("Ключ Zenkit");
+    expect(root.textContent).not.toContain("Порядок не сохранён");
+  });
+
+  test("ключ отозвали, пока открыта другая вкладка: она остаётся, экран ключа — при возврате", async () => {
+    await openScreen();
+    clickLink(root, "Закрытые задачи");
+    await showsReport("25 декабря 2026, пятница");
+    clickLink(root, "Приоритизация");
+    override = () => json({}, 401);
+    press("В начало: Лампочки для кухни");
+    clickLink(root, "Закрытые задачи");
+    await pause();
+    expect(heading()).toBe("25 декабря 2026, пятница");
+    clickLink(root, "Приоритизация");
+    await shows("Zenkit не принял ключ");
+  });
+
+  test("после удаления и смены ключа во время сохранения прежние задачи не появляются", async () => {
+    await openScreen();
+    const releases: (() => void)[] = [];
+    override = (_path, method) =>
+      isWrite(method) ? new Promise((resolve) => releases.push(() => resolve(json({}, 404)))) : undefined;
+    press("В начало: Лампочки для кухни");
+    press("Убрать: Продукты на неделю");
+    await vi.waitFor(() => expect(releases).toHaveLength(1));
+    clickLink(root, "Ключ Zenkit");
+    clickButton(root, "Удалить ключ с этого устройства");
+    releases[0]!();
+    await pause();
+    expect(heading()).toBe("Ключ Zenkit");
+    expect(root.textContent).not.toContain("Лампочки");
+    expect(releases).toHaveLength(1);
+
+    zenkit.entries.length = 0;
+    override = () => undefined;
+    submitKey(root, "another-key");
+    await showsReport("25 декабря 2026, пятница");
+    clickLink(root, "Приоритизация");
+    expect(root.textContent).not.toContain("Лампочки");
+    await shows("Открытых задач нет");
+  });
+
+  describe("перетаскивание", () => {
+    /** Строки очереди по 40 точек, а сама очередь — 200 × 400. */
+    function layOut() {
+      root.querySelector(".queue-column")!.getBoundingClientRect = () => new DOMRect(0, 0, 200, 400);
+      root.querySelectorAll(".queue-row").forEach((row, index) => {
+        row.getBoundingClientRect = () => new DOMRect(0, index * 40, 200, 40);
+      });
+    }
+    const pointer = (type: string, target: EventTarget, y: number) =>
+      target.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, isPrimary: true, clientX: 10, clientY: y }));
+    const handleOf = (title: string) =>
+      byText(root, ".title", title)!.closest("li")!.querySelector<HTMLElement>(".handle")!;
+
+    test("задача из списка без поля сразу стоит там, где её отпустили", async () => {
+      await openScreen();
+      byText(root, ".branch-name", "Проект")!.closest("summary")!.click();
+      layOut();
+      pointer("pointerdown", handleOf("Отрепетировать доклад"), 300);
+      pointer("pointermove", document, 50);
+      pointer("pointerup", document, 50);
+      const expected = [START[0]!, "Отрепетировать доклад", ...START.slice(1)];
+      expect(queue()).toEqual(expected);
+      expect(requests).not.toContain("/lists/20/entries/t-slides");
+      await shows("Порядок сохранён");
+      expect(queue()).toEqual(expected);
+      expect(requests).toContain("/lists/20/entries/t-slides");
+    });
+
+    test("результат сохранения, пришедший во время жеста, показан после него", async () => {
+      await openScreen();
+      press("В начало: Лампочки для кухни");
+      layOut();
+      pointer("pointerdown", handleOf(START[0]!), 60);
+      pointer("pointermove", document, 100);
+      await pause();
+      expect(root.textContent).toContain("Сохраняем…");
+      pointer("pointercancel", document, 100);
+      expect(root.textContent).toContain("Порядок сохранён");
+    });
+
+    test("новые данные, пришедшие во время жеста, показаны после него", async () => {
+      await openScreen();
+      zenkit.entries.find(({ shortId }) => shortId === "t-food")!.displayString = "Новое название";
+      layOut();
+      pointer("pointerdown", handleOf(START[3]!), 140);
+      pointer("pointermove", document, 5);
+      clickButton(root, "Обновить");
+      await pause();
+      expect(queue()).toEqual(START);
+      pointer("pointerup", document, 5);
+      expect(queue()).toEqual([START[3], START[0], "Новое название", START[2]]);
+      await shows("Порядок сохранён");
+    });
   });
 });
 

@@ -65,3 +65,18 @@ export const loadingBox = (...notes: readonly string[]): HTMLElement =>
 
 export const nameList = (names: readonly string[]): HTMLElement =>
   el("ul", { className: "names" }, ...names.map((name) => el("li", {}, name)));
+
+/**
+ * Приводит содержимое `parent` к `nodes`. Узлы, которые уже стоят на месте, не трогает: они сохраняют фокус,
+ * введённый текст и прокрутку.
+ */
+export function syncChildren(parent: ParentNode & Node, nodes: readonly Node[]): void {
+  const wanted = new Set(nodes);
+  [...parent.childNodes].filter((node) => !wanted.has(node)).forEach((node) => node.remove());
+  nodes.forEach((node, index) => {
+    const current = parent.childNodes[index] ?? null;
+    if (current !== node) {
+      parent.insertBefore(node, current);
+    }
+  });
+}

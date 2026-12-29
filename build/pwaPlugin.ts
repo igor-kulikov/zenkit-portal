@@ -16,8 +16,8 @@ export function pwaPlugin(): PluginOption {
     injectRegister: false,
     includeAssets: ["icon.svg"],
     manifest: {
-      name: "Закрытые задачи Zenkit",
-      short_name: "Закрытые задачи",
+      name: "Zenkit портал",
+      short_name: "Zenkit портал",
       lang: "ru",
       display: "standalone",
       start_url: "./",

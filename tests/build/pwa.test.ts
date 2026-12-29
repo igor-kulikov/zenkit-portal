@@ -17,11 +17,12 @@ function pngSize(path: string): string {
 }
 
 test("страница ссылается на манифест с нужными полями", () => {
+  expect(read("index.html")).toContain("<title>Zenkit портал</title>");
   expect(read("index.html")).toContain('<link rel="manifest" href="./manifest.webmanifest">');
 
   expect(JSON.parse(read("manifest.webmanifest"))).toMatchObject({
-    name: "Закрытые задачи Zenkit",
-    short_name: "Закрытые задачи",
+    name: "Zenkit портал",
+    short_name: "Zenkit портал",
     lang: "ru",
     display: "standalone",
     start_url: "./",

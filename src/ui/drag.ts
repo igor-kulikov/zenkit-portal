@@ -1,0 +1,164 @@
+/** Строка очереди и её положение на экране. */
+export interface DropRow {
+  readonly shortId: string;
+  readonly top: number;
+  readonly bottom: number;
+}
+
+export interface DragOptions {
+  /** Где можно отпустить задачу. */
+  readonly area: HTMLElement;
+  /** Строки очереди сверху вниз. */
+  readonly rows: () => readonly { readonly shortId: string; readonly element: HTMLElement }[];
+  readonly onDrop: (task: string, after: string | null) => void;
+  /** Жест закончился, чем бы он ни закончился. Вызывается после `onDrop`. */
+  readonly onEnd: () => void;
+}
+
+export interface Drag {
+  /** Позволяет тянуть задачу за `handle`. Пока `task` возвращает `null`, жест не начинается. */
+  attach(handle: HTMLElement, task: () => DraggedTask | null): void;
+  isActive(): boolean;
+}
+
+export interface DraggedTask {
+  readonly shortId: string;
+  readonly title: string;
+  /** Строка, которая на время жеста приглушается. */
+  readonly element: HTMLElement;
+}
+
+interface Gesture {
+  readonly task: DraggedTask;
+  readonly pointerId: number;
+  /** Название задачи рядом с указателем. */
+  readonly ghost: HTMLElement;
+  x: number;
+  y: number;
+  /** После какой задачи встанет эта; `undefined`, если указатель вне очереди. */
+  after: string | null | undefined;
+}
+
+/** После какой задачи встанет `dragged`, если отпустить её на высоте `y`: решает середина строки. */
+export function dropAfter(rows: readonly DropRow[], y: number, dragged: string): string | null {
+  return rows.findLast(({ shortId, top, bottom }) => shortId !== dragged && (top + bottom) / 2 < y)?.shortId ?? null;
+}
+
+/**
+ * Перетаскивание за ручку мышью и пальцем. События слушает документ: если ручка исчезнет со страницы, браузер
+ * перестанет присылать их ей.
+ */
+export function createDrag({ area, rows, onDrop, onEnd }: DragOptions): Drag {
+  let gesture: Gesture | null = null;
+
+  function start(event: PointerEvent, handle: HTMLElement, task: DraggedTask): void {
+    // Иначе браузер начал бы выделять текст.
+    event.preventDefault();
+    // С захватом события приходят, даже когда мышь вышла за пределы окна.
+    handle.setPointerCapture?.(event.pointerId);
+    const ghost = document.createElement("div");
+    ghost.className = "drag-ghost";
+    ghost.ariaHidden = "true";
+    ghost.textContent = task.title;
+    gesture = { task, pointerId: event.pointerId, ghost, x: event.clientX, y: event.clientY, after: undefined };
+    document.addEventListener("pointermove", onMove);
+    document.addEventListener("pointerup", onUp);
+    document.addEventListener("pointercancel", onCancel);
+    document.addEventListener("keydown", onKey, true);
+  }
+
+  function onMove(event: PointerEvent): void {
+    if (gesture?.pointerId === event.pointerId) {
+      gesture.x = event.clientX;
+      gesture.y = event.clientY;
+      update(gesture);
+    }
+  }
+
+  function onUp(event: PointerEvent): void {
+    if (gesture?.pointerId === event.pointerId) {
+      gesture.x = event.clientX;
+      gesture.y = event.clientY;
+      update(gesture);
+      finish(gesture.after);
+    }
+  }
+
+  function onCancel(event: PointerEvent): void {
+    if (gesture?.pointerId === event.pointerId) {
+      finish(undefined);
+    }
+  }
+
+  function onKey(event: KeyboardEvent): void {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      finish(undefined);
+    }
+  }
+
+  function update(current: Gesture): void {
+    const { task, ghost, x, y } = current;
+    if (!ghost.isConnected) {
+      document.body.append(ghost);
+      task.element.classList.add("dragged");
+    }
+    // Атрибут style в HTML запретила бы политика CSP, а свойства из скрипта она разрешает.
+    ghost.style.transform = `translate(${x}px, ${y}px)`;
+    const { left, right, top, bottom } = area.getBoundingClientRect();
+    const inside = area.isConnected && x >= left && x <= right && y >= top && y <= bottom;
+    current.after = inside ? dropAfter(positions(), y, task.shortId) : undefined;
+    showPlace(current.after);
+  }
+
+  const positions = (): DropRow[] =>
+    rows().map(({ shortId, element }) => {
+      const { top, bottom } = element.getBoundingClientRect();
+      return { shortId, top, bottom };
+    });
+
+  /** Линия там, куда встанет задача. */
+  function showPlace(after: string | null | undefined): void {
+    rows().forEach(({ shortId, element }, index) => {
+      element.classList.toggle("drop-after", shortId === after);
+      element.classList.toggle("drop-before", after === null && index === 0);
+    });
+    area.classList.toggle("drop-empty", after === null && rows().length === 0);
+  }
+
+  function finish(after: string | null | undefined): void {
+    if (gesture === null) {
+      return;
+    }
+    const { task, ghost } = gesture;
+    gesture = null;
+    document.removeEventListener("pointermove", onMove);
+    document.removeEventListener("pointerup", onUp);
+    document.removeEventListener("pointercancel", onCancel);
+    document.removeEventListener("keydown", onKey, true);
+    ghost.remove();
+    task.element.classList.remove("dragged");
+    showPlace(undefined);
+
+    const order = rows().map(({ shortId }) => shortId);
+    const place = order.indexOf(task.shortId);
+    const isSamePlace = place >= 0 && after === (order[place - 1] ?? null);
+    if (after !== undefined && !isSamePlace) {
+      onDrop(task.shortId, after);
+    }
+    onEnd();
+  }
+
+  return {
+    attach(handle, task) {
+      handle.addEventListener("pointerdown", (event) => {
+        const dragged = gesture === null && event.isPrimary && event.button === 0 ? task() : null;
+        if (dragged !== null) {
+          start(event, handle, dragged);
+        }
+      });
+    },
+    isActive: () => gesture !== null,
+  };
+}
