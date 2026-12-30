@@ -244,9 +244,15 @@ describe("задача в очереди", () => {
 
   test("под названием — папки сверху вниз и список", () => {
     view.render(state([open("deep", 1, { listId: 20 }), open("lost", 2, { listId: 999 })]));
-    expect(queueLines()).toEqual(["Задача deep | Дом › Дача › Огород", "Задача lost | "]);
+    expect(queueLines()).toEqual(["Задача deep | Дом › Дача › Огород", "Задача lost"]);
     expect([...row(0).querySelectorAll(".folder-name")].map((name) => name.textContent)).toEqual(["Дом", "Дача"]);
-    expect(row(0).querySelector(".list-name")?.textContent).toBe("Огород");
+    expect(row(0).querySelector(".list-name")).toMatchObject({
+      textContent: "Огород",
+      href: "https://todo.zenkit.com/c/l20",
+      target: "_blank",
+      rel: "noopener noreferrer",
+    });
+    expect(row(0).querySelectorAll(".folder-name a")).toHaveLength(0);
   });
 
   test("папку переименовали или переложили: путь новый", () => {

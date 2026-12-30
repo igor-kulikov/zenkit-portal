@@ -176,7 +176,7 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
         remove.disabled = disabled;
         remove.ariaLabel = `Remove: ${task.title}`;
         const list = lists.get(task.listId);
-        row.update(task, listPath(list === undefined ? [] : folderPath(folders, list), list?.name ?? ""));
+        row.update(task, ...(list === undefined ? [] : [listPath(folderPath(folders, list), list)]));
       },
     };
   }
@@ -312,11 +312,15 @@ const dragHandle = (): HTMLElement => {
   return handle;
 };
 
-/** Где лежит задача: папки сверху вниз, затем список. Значки те же, что в дереве. */
-function listPath(folderNames: readonly string[], listName: string): HTMLElement {
+/** Где лежит задача: папки сверху вниз, затем ссылка на список. Значки те же, что в дереве. */
+function listPath(folderNames: readonly string[], { shortId, name }: TodoList): HTMLElement {
   const parts = folderNames.map((name) => el("span", { className: "folder-name" }, name));
   parts[0]?.prepend(icon("folder"));
-  const list = el("span", { className: "list-name" }, listName);
+  const list = el(
+    "a",
+    { className: "list-name", href: listUrl(shortId), target: "_blank", rel: "noopener noreferrer" },
+    name,
+  );
   list.prepend(icon("list"));
   const separated = [...parts, list].flatMap((part, index) =>
     index === 0 ? [part] : [el("span", { className: "separator" }, " › "), part],
