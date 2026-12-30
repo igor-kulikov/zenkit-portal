@@ -1,17 +1,31 @@
 import { describe, expect, test, vi } from "vitest";
 import { loadAll, loadSince } from "../../src/loading/load";
-import type { HistoryEvent, Task, TaskList } from "../../src/report/model";
+import type { TodoFolder, TodoList } from "../../src/priorities/model";
+import type { HistoryEvent, Task } from "../../src/report/model";
 import { findUndated } from "../../src/report/undated";
 import type { Api } from "../../src/zenkit/api";
 import { ZenkitError } from "../../src/zenkit/errors";
-import type { Folder } from "../../src/zenkit/parse";
 import { event, moved, task, taskClosed, taskReopened } from "../report/builders";
 
-const list = (id: number, name: string, folderId: number): TaskList => ({ id, shortId: `l${id}`, name, folderId });
-const FOLDERS: Folder[] = [
-  { id: 1, name: "Дом", lists: [list(10, "Ремонт", 1), list(11, "Покупки", 1)] },
-  { id: 2, name: "Работа", lists: [list(20, "Проект", 2)] },
-  { id: 3, name: "Старое", lists: [] },
+const list = (id: number, name: string, folderId: number): TodoList => ({
+  id,
+  shortId: `l${id}`,
+  name,
+  folderId,
+  sortOrder: null,
+});
+const folder = (id: number, name: string, ...lists: TodoList[]): TodoFolder => ({
+  id,
+  name,
+  parentId: null,
+  isFolder: true,
+  sortOrder: null,
+  lists,
+});
+const FOLDERS: TodoFolder[] = [
+  folder(1, "Дом", list(10, "Ремонт", 1), list(11, "Покупки", 1)),
+  folder(2, "Работа", list(20, "Проект", 2)),
+  folder(3, "Старое"),
 ];
 const EVENTS: Record<number, HistoryEvent[]> = {
   1: [event(5, taskClosed, { listId: 10 })],
@@ -27,8 +41,8 @@ const unavailable =() => new ZenkitError("unavailable", "нет ответа");
 function mocks() {
   const feed = async (folderId: number, _since?: number) => EVENTS[folderId] ?? [];
   return {
-    checkKey: vi.fn(async () => undefined),
-    folders: vi.fn(async () => FOLDERS),
+    folderOrder: vi.fn(async (): Promise<number[] | null> => [2, 1]),
+    todoFolders: vi.fn(async () => FOLDERS),
     tasks: vi.fn(async (listId: number): Promise<Task[]> => [task({ shortId: `t${listId}`, listId })]),
     eventsSince: vi.fn(feed),
     allEvents: vi.fn(feed),
@@ -67,6 +81,8 @@ describe("loadSince", () => {
     expect(api.eventsSince.mock.calls).toEqual([[1, 100], [2, 100], [3, 100]]);
     expect(api.tasks.mock.calls.map((call) => call[0])).toEqual([10, 20]);
     expect(snapshot).toEqual({
+      folders: FOLDERS,
+      folderOrder: [2, 1],
       lists: FOLDERS.flatMap((folder) => folder.lists),
       events: [...EVENTS[1]!, ...EVENTS[3]!],
       tasks: [task({ shortId: "t10", listId: 10 }), task({ shortId: "t20", listId: 20 })],
@@ -107,7 +123,7 @@ describe("loadAll", () => {
     ])("задача %s", async (_name, before, events, after) => {
       let current = before;
       const api = setup({
-        folders: async () => [FOLDERS[0]!],
+        todoFolders: async () => [FOLDERS[0]!],
         tasks: async (listId) => (current.listId === listId ? [current] : []),
         // Изменение происходит, когда задачи уже прочитаны, а лента ещё нет.
         allEvents: async () => {
@@ -132,7 +148,7 @@ describe("loadAll", () => {
           .map((shortId, index) => task({ shortId, listId: shortId === "c" ? 11 : 10, closed: index < count }))
           .filter((item) => item.listId === listId);
       const api = setup({
-        folders: async () => [FOLDERS[0]!],
+        todoFolders: async () => [FOLDERS[0]!],
         tasks: vi.fn(async (listId: number) => read(listId)),
         allEvents: async () => {
           // Задача «b» закрыта, когда первая страница ленты уже прочитана.
@@ -174,7 +190,7 @@ describe("loadAll", () => {
   test("если изменившийся список не удалось прочитать снова, он не загружен", async () => {
     let reads = 0;
     const api = setup({
-      folders: async () => [FOLDERS[0]!],
+      todoFolders: async () => [FOLDERS[0]!],
       tasks: async (listId) => {
         if (listId === 10 && ++reads === 2) {
           throw unavailable();
@@ -190,28 +206,28 @@ describe("loadAll", () => {
 
 describe.each(loaders)("%s: ошибка всей загрузки", (_name, load) => {
   test("ключ не принят, хотя перечень папок пришёл пустым без ошибки", async () => {
-    const checkKey = async () => {
+    const folderOrder = async () => {
       throw new ZenkitError("key-rejected", "401");
     };
-    expect(await reason(load(setup({ checkKey, folders: vi.fn(async () => []) })))).toBe("key-rejected");
+    expect(await reason(load(setup({ folderOrder, todoFolders: vi.fn(async () => []) })))).toBe("key-rejected");
   });
 
   test("отказ в ключе важнее более раннего сбоя перечня папок", async () => {
-    const checkKey = async () => {
+    const folderOrder = async () => {
       await new Promise((resolve) => setTimeout(resolve, 5));
       throw new ZenkitError("key-rejected", "401");
     };
-    const folders = async () => {
+    const todoFolders = async () => {
       throw unavailable();
     };
-    expect(await reason(load(setup({ checkKey, folders })))).toBe("key-rejected");
+    expect(await reason(load(setup({ folderOrder, todoFolders })))).toBe("key-rejected");
   });
 
   test("не загружен перечень папок", async () => {
-    const folders = async () => {
+    const todoFolders = async () => {
       throw new ZenkitError("unexpected", "формат");
     };
-    expect(await reason(load(setup({ folders })))).toBe("unexpected");
+    expect(await reason(load(setup({ todoFolders })))).toBe("unexpected");
   });
 
   test("не загружена ни одна лента: ошибка первой папки, даже если она пришла последней", async () => {
@@ -263,6 +279,6 @@ describe.each(loaders)("%s: неполные данные", (_name, load) => {
 });
 
 test("в учётной записи без папок загрузка завершается без ошибки", async () => {
-  const snapshot = await loadSince(setup({ folders: async () => [] }), 100, 777);
+  const snapshot = await loadSince(setup({ todoFolders: async () => [] }), 100, 777);
   expect(snapshot).toMatchObject({ lists: [], events: [], tasks: [], failedLists: [] });
 });

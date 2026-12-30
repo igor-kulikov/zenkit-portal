@@ -176,23 +176,12 @@ a {
   list-style: disc;
 }
 
-.list {
-  border: 1px solid var(--border);
-  border-radius: 0.75rem;
-  padding: 0.75rem 1rem;
-  background: var(--surface);
-}
-
-.tasks > li {
+.completed-task {
   padding: 0.35rem 0;
 }
 
-.tasks > li + li {
+.completed-task + .completed-task {
   border-top: 1px solid var(--border);
-}
-
-.subtasks {
-  padding-left: 1.5rem;
 }
 
 .item {
@@ -262,7 +251,7 @@ a.title:hover {
   }
 }
 
-/* Экран приоритетов */
+/* Дерево папок и списков, экран приоритетов */
 
 .notices {
   display: grid;
@@ -286,7 +275,8 @@ a.title:hover {
   gap: 1.5rem;
 }
 
-.column {
+.column,
+.completed {
   border: 1px solid var(--border);
   border-radius: 0.75rem;
   padding: 0.75rem;
@@ -362,7 +352,7 @@ a.title:hover {
   color: var(--text);
 }
 
-/* Папка и список отличаются значком и цветом одинаково в дереве и в очереди. */
+/* Папка и список отличаются значком и цветом одинаково в деревьях и в очереди. */
 .folder-branch > .branch > .icon,
 .folder-branch > details > summary > .icon,
 .folder-name .icon {

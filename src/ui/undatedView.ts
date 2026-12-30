@@ -1,5 +1,8 @@
+import type { FolderData } from "../priorities/tree";
 import type { UndatedItem } from "../report/model";
 import type { ZenkitErrorReason } from "../zenkit/errors";
+import { completedTree } from "./completedTree";
+import type { CompletedList } from "./completedTree";
 import { alertBox, button, el, loadingBox, nameList, screenLink, taskLink } from "./dom";
 import type { Navigate } from "./dom";
 import { errorText } from "./errorText";
@@ -7,7 +10,7 @@ import { subtasksText, tasksText } from "./plurals";
 
 export type UndatedState =
   | { readonly status: "loading" }
-  | { readonly status: "ready"; readonly items: readonly UndatedItem[] }
+  | { readonly status: "ready"; readonly items: readonly UndatedItem[]; readonly folders: FolderData }
   /** Загрузилась только часть: количество и перечень были бы занижены, поэтому их не показывают. */
   | { readonly status: "incomplete"; readonly failedLists: readonly string[] }
   | { readonly status: "error"; readonly reason: ZenkitErrorReason };
@@ -45,29 +48,26 @@ function content(state: UndatedState, onRetry: () => void): Node[] {
         ),
       ];
     case "ready":
-      return itemsContent(state.items);
+      return itemsContent(state.items, state.folders);
   }
 }
 
-function itemsContent(items: readonly UndatedItem[]): Node[] {
+function itemsContent(items: readonly UndatedItem[], folders: FolderData): Node[] {
   if (items.length === 0) {
     return [el("p", { className: "empty" }, "No items without a date")];
   }
   const taskCount = items.filter((item) => item.subtaskText === null).length;
   const total = `${tasksText(taskCount)} and ${subtasksText(items.length - taskCount)}`;
-  const lists = [...Map.groupBy(items, (item) => item.listId).values()];
-  return [el("p", { className: "total" }, total), ...lists.map(listSection)];
+  const lists = new Map(
+    [...Map.groupBy(items, (item) => item.listId)].map(([listId, listed]) => [listId, listItems(listed)]),
+  );
+  return [el("p", { className: "total" }, total), completedTree(folders, lists)];
 }
 
-function listSection(items: readonly UndatedItem[]): HTMLElement {
-  const tasks = [...Map.groupBy(items, (item) => item.taskShortId).values()];
-  return el(
-    "section",
-    { className: "list" },
-    el("h2", {}, items[0]?.listName ?? ""),
-    el("ul", { className: "tasks" }, ...tasks.map(taskItem)),
-  );
-}
+const listItems = (items: readonly UndatedItem[]): CompletedList => ({
+  taskCount: items.filter((item) => item.subtaskText === null).length,
+  items: [...Map.groupBy(items, (item) => item.taskShortId).values()].map(taskItem),
+});
 
 /** `items` — сама задача, если она без даты, и её подзадачи без даты. */
 function taskItem(items: readonly UndatedItem[]): HTMLElement {
@@ -76,7 +76,7 @@ function taskItem(items: readonly UndatedItem[]): HTMLElement {
   const subtasks = items.flatMap((item) => (item.subtaskText === null ? [] : [item.subtaskText]));
   return el(
     "li",
-    {},
+    { className: "completed-task" },
     el(
       "div",
       { className: taskUndated ? "item" : "item heading-only" },

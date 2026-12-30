@@ -3,13 +3,6 @@ import type { ClosedTask, ListFields, OpenTask, TodoFolder } from "../priorities
 import type { Checklist, HistoryEvent, Task, TaskList } from "../report/model";
 import { ZenkitError } from "./errors";
 
-export interface Folder {
-  readonly id: number;
-  readonly name: string;
-  /** Списки To Do, которые не удалены и не в архиве. */
-  readonly lists: readonly TaskList[];
-}
-
 export interface Stage {
   /** Поле задачи, в котором лежат `id` выбранных этапов. */
   readonly field: string;
@@ -28,16 +21,6 @@ export interface FeedPage {
 
 type Json = Readonly<Record<string, unknown>>;
 
-export function parseFolders(raw: unknown): Folder[] {
-  return array(raw, "папки").map((item) => {
-    const folder = object(item, "папка");
-    const id = number(folder, "id");
-    const lists = activeLists(folder).map((list) => parseList(list, id));
-    return { id, name: string(folder, "name"), lists };
-  });
-}
-
-/** Папки с данными, которые нужны дереву на экране приоритетов. */
 export function parseTodoFolders(raw: unknown): TodoFolder[] {
   return array(raw, "папки").map((item) => {
     const folder = object(item, "папка");

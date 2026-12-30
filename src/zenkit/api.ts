@@ -3,8 +3,7 @@ import type { ListFields, TodoFolder } from "../priorities/model";
 import type { HistoryEvent, Task } from "../report/model";
 import { ZenkitError } from "./errors";
 import type { Http } from "./http";
-import { parseFeedPage, parseFolders, parseListFields, parseStage, parseTasks, parseTodoFolders } from "./parse";
-import type { Folder } from "./parse";
+import { parseFeedPage, parseListFields, parseStage, parseTasks, parseTodoFolders } from "./parse";
 
 /** Проверено, что Zenkit не урезает страницы такого размера, поэтому неполная страница — последняя. */
 const TASKS_PAGE = 250;
@@ -22,9 +21,14 @@ export interface PriorityValue {
   readonly value: number | null;
 }
 
-export interface Api {
-  checkKey(): Promise<void>;
-  folders(): Promise<Folder[]>;
+/** Папки нужны обоим экранам. */
+export interface FolderApi {
+  /** Личный порядок папок верхнего уровня. Заодно проверяет ключ. */
+  folderOrder(): Promise<number[] | null>;
+  todoFolders(): Promise<TodoFolder[]>;
+}
+
+export interface Api extends FolderApi {
   /** Текущие задачи списка. */
   tasks(listId: number): Promise<Task[]>;
   /** События папки не раньше `since`. */
@@ -34,10 +38,7 @@ export interface Api {
 }
 
 /** Запросы экрана приоритетов: specs/002-cross-list-priority/contracts/zenkit-api.md. */
-export interface PriorityApi {
-  /** Личный порядок папок верхнего уровня. Заодно проверяет ключ. */
-  folderOrder(): Promise<number[] | null>;
-  todoFolders(): Promise<TodoFolder[]>;
+export interface PriorityApi extends FolderApi {
   listFields(listId: number): Promise<Omit<ListFields, "loadedAt">>;
   /** Неразобранные задачи всех перечисленных списков: чтобы их разобрать, нужны поля списков. */
   allEntries(listIds: readonly number[]): Promise<unknown[]>;
@@ -48,7 +49,7 @@ export interface PriorityApi {
   addPriorityField(listId: number, uuid: string): Promise<Omit<ListFields, "loadedAt">>;
 }
 
-export function createApi(http: Http): Api & PriorityApi {
+export function createApi(http: Http): Api & PriorityApi & Pick<Http, "checkKey"> {
   /** Неразобранные задачи списка со всех страниц. */
   async function rawTasks(listId: number): Promise<unknown[]> {
     const tasks: unknown[] = [];
@@ -88,7 +89,8 @@ export function createApi(http: Http): Api & PriorityApi {
 
   return {
     checkKey: () => http.checkKey(),
-    folders: async () => parseFolders(await http.get("/users/me/workspacesWithLists")),
+    folderOrder: () => http.folderOrder(),
+    todoFolders: async () => parseTodoFolders(await http.get("/users/me/workspacesWithLists")),
     async tasks(listId) {
       const [elements, raw] = await Promise.all([http.get(`/lists/${listId}/elements`), rawTasks(listId)]);
       const tasks = parseTasks(raw, parseStage(elements));
@@ -98,8 +100,6 @@ export function createApi(http: Http): Api & PriorityApi {
     eventsSince: (folderId, since) => feed(folderId, since, FEED_FIRST_PAGE, FEED_NEXT_PAGE),
     allEvents: (folderId) => feed(folderId, -Infinity, FEED_HISTORY_PAGE, FEED_HISTORY_PAGE),
 
-    folderOrder: () => http.folderOrder(),
-    todoFolders: async () => parseTodoFolders(await http.get("/users/me/workspacesWithLists")),
     listFields: async (listId) => parseListFields(await http.get(`/lists/${listId}/elements`)),
     async allEntries(listIds) {
       const entries = new Map<unknown, unknown>();

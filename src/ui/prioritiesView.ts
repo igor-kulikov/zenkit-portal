@@ -2,13 +2,13 @@ import type { PriorityState, SaveFailure } from "../loading/priorityStore";
 import type { Move, OpenTask, PrioritySnapshot, TodoFolder, TodoList } from "../priorities/model";
 import { buildTree, folderPath } from "../priorities/tree";
 import type { FolderNode, ListNode } from "../priorities/tree";
+import { createBranch, treeActions } from "./branch";
 import { timeText } from "./dates";
 import { alertBox, button, el, listUrl, loadingBox, nameList, screenLink, syncChildren, taskLink } from "./dom";
 import type { Navigate } from "./dom";
 import { createDrag } from "./drag";
 import { errorText, saveErrorText } from "./errorText";
 import { icon } from "./icons";
-import type { IconName } from "./icons";
 import { tasksText } from "./plurals";
 
 export interface PrioritiesViewOptions {
@@ -73,12 +73,7 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
   const treeContent = el("div");
   const treeList = el("ul", { className: "tree" });
   const treeEmpty = el("p", { className: "note" }, "All open tasks are already in the queue");
-  const treeActions = el(
-    "div",
-    { className: "tree-actions" },
-    button("Collapse All", () => setAllOpen(false)),
-    button("Expand All", () => setAllOpen(true)),
-  );
+  const actions = treeActions(() => [...folderRows.all(), ...listRows.all()]);
   const treeColumn = el("section", { className: "column tree-column" }, treeTitle, treeContent);
   const columns = el("div", { className: "columns" }, queueColumn, treeColumn);
   const empty = el("p", { className: "empty" });
@@ -186,13 +181,6 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
     };
   }
 
-  /** Действует только на папки и списки: подзадачи раскрывает и сворачивает стрелка у задачи. */
-  function setAllOpen(open: boolean): void {
-    for (const row of [...folderRows.all(), ...listRows.all()]) {
-      row.setOpen(open);
-    }
-  }
-
   function folderElement({ id, name, count, folders, lists: nested }: FolderNode): HTMLElement {
     const row = folderRows.take(id);
     row.update(name, count, [...folders.map(folderElement), ...nested.map(listElement)]);
@@ -231,7 +219,7 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
     treeRows.sweep();
     treeTitle.replaceChildren(...titleWithCount("No priority", waiting.length));
     syncChildren(treeList, nodes);
-    syncChildren(treeContent, waiting.length === 0 ? [treeEmpty] : [treeActions, treeList]);
+    syncChildren(treeContent, waiting.length === 0 ? [treeEmpty] : [actions, treeList]);
   }
 
   /** Очередь и дерево или одно сообщение вместо них. */
@@ -343,34 +331,6 @@ function updateLink(parent: HTMLElement, task: OpenTask, list: TodoList | undefi
   if (nodes.length !== parent.children.length || nodes.some((node, i) => !node.isEqualNode(parent.children[i]!))) {
     parent.replaceChildren(...nodes);
   }
-}
-
-/** Папка или список: раскрывается, если внутри что-то есть. Нажатие на ссылку в `name` строку не раскрывает. */
-function createBranch<Name extends HTMLElement>(kind: IconName & ("folder" | "list"), name: Name, open: boolean) {
-  const mark = icon(kind);
-  name.classList.add("branch-name");
-  const count = el("span", { className: "count" });
-  const children = el("ul");
-  const summary = el("summary");
-  const details = el("details", { open }, summary, children);
-  const plain = el("div", { className: "branch" });
-  const element = el("li", { className: `${kind}-branch` });
-  return {
-    element,
-    name,
-    setOpen(value: boolean) {
-      details.open = value;
-    },
-    update(text: string, total: number, items: readonly HTMLElement[]) {
-      const line = items.length > 0 ? summary : plain;
-      name.textContent = text;
-      count.textContent = String(total);
-      syncChildren(line, [mark, name, count]);
-      syncChildren(children, items);
-      element.classList.toggle("muted", total === 0);
-      syncChildren(element, [items.length > 0 ? details : plain]);
-    },
-  };
 }
 
 function failureBox(failure: SaveFailure, onDismiss: () => void): HTMLElement {

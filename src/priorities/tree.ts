@@ -1,46 +1,51 @@
 import type { OpenTask, PrioritySnapshot, TodoFolder, TodoList } from "./model";
 
-export interface ListNode {
+export interface ListNode<Item = OpenTask> {
   readonly list: TodoList;
-  /** Задачи без приоритета в порядке списка. */
-  readonly tasks: readonly OpenTask[];
+  readonly tasks: readonly Item[];
 }
 
-export interface FolderNode {
+export interface FolderNode<Item = OpenTask> {
   readonly id: number;
   readonly name: string;
-  readonly folders: readonly FolderNode[];
-  readonly lists: readonly ListNode[];
-  /** Количество задач без приоритета вместе с вложенными папками. */
+  readonly folders: readonly FolderNode<Item>[];
+  readonly lists: readonly ListNode<Item>[];
+  /** Количество задач вместе с вложенными папками. */
   readonly count: number;
 }
 
-type TreeData = Pick<PrioritySnapshot, "folders" | "folderOrder" | "tasks">;
+/** Папки и их порядок — всё, что нужно, чтобы расположить списки, как в Zenkit To Do. */
+export type FolderData = Pick<PrioritySnapshot, "folders" | "folderOrder">;
 
-/** Дерево папок и списков с открытыми задачами, у которых нет приоритета. */
-export function buildTree({ folders, folderOrder, tasks }: TreeData): FolderNode[] {
+/** Дерево папок и списков с открытыми задачами, у которых нет приоритета, в порядке списка. */
+export function buildTree(data: FolderData & Pick<PrioritySnapshot, "tasks">): FolderNode[] {
   const waiting = Map.groupBy(
-    tasks.filter((task) => task.priority === null),
+    data.tasks.filter((task) => task.priority === null),
     (task) => task.listId,
   );
+  return arrangeFolders(data, (listId) =>
+    (waiting.get(listId) ?? []).toSorted((a, b) => a.sortOrder - b.sortOrder || (a.shortId < b.shortId ? -1 : 1)),
+  );
+}
+
+/** Дерево папок и списков в порядке Zenkit To Do; `tasksOf` возвращает задачи списка. */
+export function arrangeFolders<Item>(
+  { folders, folderOrder }: FolderData,
+  tasksOf: (listId: number) => readonly Item[],
+): FolderNode<Item>[] {
   const known = new Set(folders.map(({ id }) => id));
   const hasParent = ({ parentId }: TodoFolder) => parentId !== null && known.has(parentId);
   const children = Map.groupBy(folders.filter(hasParent), ({ parentId }) => parentId);
   const visited = new Set<number>();
 
-  function folderNode(folder: TodoFolder): FolderNode | null {
+  function folderNode(folder: TodoFolder): FolderNode<Item> | null {
     visited.add(folder.id);
     const nested = (children.get(folder.id) ?? [])
       .toSorted(bySortOrder)
       // Папка может встретиться второй раз, только если папки вложены друг в друга по кругу.
       .map((child) => (visited.has(child.id) ? null : folderNode(child)))
       .filter((node) => node !== null);
-    const lists = folder.lists.toSorted(bySortOrder).map((list) => ({
-      list,
-      tasks: (waiting.get(list.id) ?? []).toSorted(
-        (a, b) => a.sortOrder - b.sortOrder || (a.shortId < b.shortId ? -1 : 1),
-      ),
-    }));
+    const lists = folder.lists.toSorted(bySortOrder).map((list) => ({ list, tasks: tasksOf(list.id) }));
     if (!folder.isFolder && lists.length === 0 && !nested.some(hasLists)) {
       return null;
     }
@@ -87,7 +92,7 @@ export function folderPath(folders: ReadonlyMap<number, TodoFolder>, list: TodoL
   return [...path].map(({ name }) => name).reverse();
 }
 
-const hasLists = (node: FolderNode): boolean => node.lists.length > 0 || node.folders.some(hasLists);
+const hasLists = (node: FolderNode<unknown>): boolean => node.lists.length > 0 || node.folders.some(hasLists);
 
 function bySortOrder(
   a: { readonly id: number; readonly sortOrder: number | null },

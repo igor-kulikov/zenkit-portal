@@ -140,9 +140,8 @@ describe("лента", () => {
   });
 });
 
-test("папки и проверка ключа", async () => {
-  const { http, api } = setup({ "/users/me/workspacesWithLists": [[{ id: 1, name: "Дом", lists: [] }]] });
-  await expect(api.folders()).resolves.toEqual([{ id: 1, name: "Дом", lists: [] }]);
+test("проверка ключа", async () => {
+  const { http, api } = setup({});
   await api.checkKey();
   expect(http.checkKey).toHaveBeenCalledOnce();
 });

@@ -19,12 +19,12 @@ beforeEach(() => {
   now = DAY * 10;
   gate = undefined;
   api = {
-    checkKey: vi.fn(async () => undefined),
-    folders: vi.fn(async () => {
+    folderOrder: vi.fn(async (): Promise<number[] | null> => null),
+    todoFolders: vi.fn(async () => {
       await gate;
       return [
-        { id: 1, name: "Дом", lists: [] },
-        { id: 2, name: "Работа", lists: [] },
+        { id: 1, name: "Дом", parentId: null, isFolder: true, sortOrder: null, lists: [] },
+        { id: 2, name: "Работа", parentId: null, isFolder: true, sortOrder: null, lists: [] },
       ];
     }),
     tasks: vi.fn(async () => []),
@@ -46,7 +46,7 @@ const newCache = () => {
   );
 };
 /** Сколько раз начиналась загрузка. */
-const loads = () => api.checkKey.mock.calls.length;
+const loads = () => api.folderOrder.mock.calls.length;
 
 describe("срок", () => {
   test("данные действуют 5 минут от начала загрузки, а не от её окончания", async () => {
@@ -164,7 +164,7 @@ describe("что не сохраняется", () => {
 
   test("ошибки", async () => {
     const cache = newCache();
-    api.checkKey.mockRejectedValueOnce(new ZenkitError("unavailable", "503"));
+    api.folderOrder.mockRejectedValueOnce(new ZenkitError("unavailable", "503"));
     await expect(cache.all()).rejects.toMatchObject({ reason: "unavailable" });
     await expect(cache.all()).resolves.toMatchObject({ failedLists: [] });
   });

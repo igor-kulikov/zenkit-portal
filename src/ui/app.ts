@@ -110,9 +110,9 @@ export function startApp({ root, fetch, clock }: AppOptions): void {
       async () => {
         const loadFrom = date < dateOf(clock()) ? dayBounds(shiftDate(date, -DAYS_IN_RESERVE)).start : bounds.start;
         const snapshot = await cache.since(bounds.start, loadFrom);
-        return buildDayReport({ date, bounds, ...snapshot });
+        return { report: buildDayReport({ date, bounds, ...snapshot }), folders: snapshot };
       },
-      (report) => renderReport({ status: "ready", date, report }),
+      (ready) => renderReport({ status: "ready", date, ...ready }),
       (reason) => renderReport({ status: "error", date, reason }),
     );
   }
@@ -125,7 +125,7 @@ export function startApp({ root, fetch, clock }: AppOptions): void {
         const snapshot = await cache.all();
         return snapshot.failedLists.length > 0
           ? { status: "incomplete", failedLists: snapshot.failedLists }
-          : { status: "ready", items: findUndated(snapshot) };
+          : { status: "ready", items: findUndated(snapshot), folders: snapshot };
       },
       render,
       (reason) => render({ status: "error", reason }),

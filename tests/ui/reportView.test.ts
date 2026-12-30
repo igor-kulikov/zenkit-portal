@@ -1,13 +1,31 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type { FolderData } from "../../src/priorities/tree";
 import type { DayReport } from "../../src/report/model";
 import { createReportView } from "../../src/ui/reportView";
 import type { ReportState, ReportView } from "../../src/ui/reportView";
 import type { ZenkitErrorReason } from "../../src/zenkit/errors";
-import { clickButton, clickLink, hasButton, isDisabled, outline, taskLinks } from "./screen";
+import { byText, clickButton, clickLink, hasButton, isDisabled, outline, taskLinks } from "./screen";
 
 const TODAY = "2026-12-25";
 const DATE = "2026-12-24";
 const at = (hours: number, minutes = 0) => new Date(2026, 11, 24, hours, minutes).getTime();
+
+const list = (id: number, name: string, folderId: number, sortOrder = id) => ({
+  id,
+  shortId: `l${id}`,
+  name,
+  folderId,
+  sortOrder,
+});
+/** «Ремонт» лежит в папке, вложенной в «Дом»; в «Работе» ничего не закрыто. */
+const FOLDERS: FolderData = {
+  folders: [
+    { id: 1, name: "Работа", parentId: null, isFolder: true, sortOrder: 1, lists: [list(3, "Проект", 1)] },
+    { id: 2, name: "Дом", parentId: null, isFolder: true, sortOrder: 2, lists: [list(1, "Покупки", 2)] },
+    { id: 3, name: "Дача", parentId: 2, isFolder: true, sortOrder: 1, lists: [list(2, "Ремонт", 3)] },
+  ],
+  folderOrder: null,
+};
 
 const empty: DayReport = {
   date: DATE,
@@ -66,7 +84,7 @@ function render(state: ReportState): HTMLElement {
   return view.element;
 }
 
-const ready = (report: DayReport) => render({ status: "ready", date: DATE, report });
+const ready = (report: DayReport) => render({ status: "ready", date: DATE, report, folders: FOLDERS });
 const text = () => view.element.textContent;
 const input = () => view.element.querySelector("input")!;
 
@@ -260,8 +278,8 @@ describe("отчёт", () => {
       { status: "loading", date: DATE },
       { status: "error", date: DATE, reason: "unavailable" },
       { status: "bad-date", problem: "invalid" },
-      { status: "ready", date: DATE, report: empty },
-      { status: "ready", date: DATE, report: { ...empty, failedLists: ["Дача"] } },
+      { status: "ready", date: DATE, report: empty, folders: FOLDERS },
+      { status: "ready", date: DATE, report: { ...empty, failedLists: ["Дача"] }, folders: FOLDERS },
     ];
     for (const state of states) {
       ready(full);
@@ -274,14 +292,16 @@ describe("отчёт", () => {
   test("списки, задачи и подзадачи; задача-заголовок приглушена и без времени", () => {
     ready(full);
     expect(outline(view.element)).toEqual([
+      "[Дом]",
+      "[Дача]",
+      "# Ремонт",
+      "(Стены completed)",
+      "- ✓ Краска 00:00",
       "# Покупки",
       "(Продукты open)",
       "- ✓ Хлеб 09:00",
       "- ✓ Сыр 09:30",
       "✓ Подарок 18:07",
-      "# Ремонт",
-      "(Стены completed)",
-      "- ✓ Краска 00:00",
     ]);
     expect(view.element.querySelector("[role=alert]")).toBeNull();
   });
@@ -289,20 +309,22 @@ describe("отчёт", () => {
   test("название задачи открывает её в Zenkit в новой вкладке, подзадачи — без ссылок", () => {
     ready(full);
     expect(taskLinks(view.element)).toEqual([
+      ["Стены", "https://todo.zenkit.com/i/l2/c"],
       ["Продукты", "https://todo.zenkit.com/i/l1/a"],
       ["Подарок", "https://todo.zenkit.com/i/l1/b"],
-      ["Стены", "https://todo.zenkit.com/i/l2/c"],
     ]);
-    const link = view.element.querySelector<HTMLAnchorElement>(".list a")!;
+    const link = view.element.querySelector<HTMLAnchorElement>(".completed a.title")!;
     expect([link.target, link.rel]).toEqual(["_blank", "noopener noreferrer"]);
   });
 
   test("HTML в названиях выводится как текст", () => {
     const html = "<img src=x onerror=alert(1)>";
     const task = { shortId: "x", title: html, closed: true, closedAt: at(1), subtasks: [{ text: html, closedAt: at(1) }] };
-    ready({ ...empty, lists: [{ listId: 1, shortId: "l1", name: html, tasks: [task] }], failedLists: [html] });
+    const folder = { ...FOLDERS.folders[1]!, name: html, lists: [list(1, html, 2)] };
+    const report = { ...empty, lists: [{ listId: 1, shortId: "l1", name: html, tasks: [task] }], failedLists: [html] };
+    render({ status: "ready", date: DATE, report, folders: { folders: [folder], folderOrder: null } });
     expect(view.element.querySelector("img")).toBeNull();
-    expect(text()?.split(html)).toHaveLength(5);
+    expect(text()?.split(html)).toHaveLength(6);
   });
 
   test("ссылки на другие экраны", () => {
@@ -311,6 +333,75 @@ describe("отчёт", () => {
     expect(options.navigate).toHaveBeenLastCalledWith({ view: "undated" });
     clickLink(view.element, "Zenkit key");
     expect(options.navigate).toHaveBeenLastCalledWith({ view: "settings" });
+  });
+});
+
+describe("дерево", () => {
+  const branch = (name: string) => byText<HTMLElement>(view.element, ".branch-name", name)!;
+  const details = (name: string) => branch(name).closest("details")!;
+  const openBranches = () =>
+    ["Дом", "Дача", "Ремонт", "Покупки"].filter((name) => details(name).open).join(" ");
+  /** Браузер сообщает о раскрытии не сразу. */
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+  test("название списка — ссылка на него в Zenkit To Do, название папки — нет", () => {
+    ready(full);
+    expect(["Дом", "Дача", "Ремонт", "Покупки"].map((name) => branch(name).getAttribute("href"))).toEqual([
+      null,
+      null,
+      "https://todo.zenkit.com/c/l2",
+      "https://todo.zenkit.com/c/l1",
+    ]);
+    expect(branch("Покупки")).toMatchObject({ target: "_blank", rel: "noopener noreferrer" });
+  });
+
+  test("количество закрытых задач у папки вместе с вложенными; если закрыты только подзадачи, его нет", () => {
+    ready(full);
+    const count = (name: string) => branch(name).parentElement!.querySelector(".count")?.textContent;
+    expect(["Дом", "Дача", "Ремонт", "Покупки"].map(count)).toEqual(["1", undefined, undefined, "1"]);
+  });
+
+  test("порядок папок — как в To Do", () => {
+    const work = { listId: 3, shortId: "l3", name: "Проект", tasks: full.lists[0]!.tasks };
+    const folders = (folderOrder: number[]) => {
+      render({ status: "ready", date: DATE, report: { ...full, lists: [work, ...full.lists] }, folders: { ...FOLDERS, folderOrder } });
+      return outline(view.element).filter((line) => line.startsWith("["));
+    };
+    expect(folders([1, 2])).toEqual(["[Работа]", "[Дом]", "[Дача]"]);
+    expect(folders([2, 1])).toEqual(["[Дом]", "[Дача]", "[Работа]"]);
+  });
+
+  test("сначала всё раскрыто; «Collapse All» сворачивает, «Expand All» раскрывает", () => {
+    ready(full);
+    expect(openBranches()).toBe("Дом Дача Ремонт Покупки");
+    clickButton(view.element, "Collapse All");
+    expect(openBranches()).toBe("");
+    clickButton(view.element, "Expand All");
+    expect(openBranches()).toBe("Дом Дача Ремонт Покупки");
+  });
+
+  test("свёрнутое остаётся свёрнутым после обновления, но не у другого дня", async () => {
+    ready(full);
+    details("Дача").open = false;
+    await settled();
+    render({ status: "loading", date: DATE });
+    ready(full);
+    expect(openBranches()).toBe("Дом Ремонт Покупки");
+
+    details("Дача").open = true;
+    details("Покупки").open = false;
+    await settled();
+    ready(full);
+    expect(openBranches()).toBe("Дом Дача Ремонт");
+
+    render({ status: "ready", date: "2026-12-23", report: full, folders: FOLDERS });
+    expect(openBranches()).toBe("Дом Дача Ремонт Покупки");
+  });
+
+  test("если ничего не закрыто, дерева и кнопок нет", () => {
+    ready(empty);
+    expect(view.element.querySelector(".tree")).toBeNull();
+    expect(hasButton(view.element, "Expand All")).toBe(false);
   });
 });
 
@@ -326,7 +417,7 @@ describe("состояния", () => {
     const alert = view.element.querySelector("[role=alert]")!;
     expect(alert.querySelector("p")?.textContent).toBe("The report is incomplete. These lists were not loaded:");
     expect([...alert.querySelectorAll("li")].map((item) => item.textContent)).toEqual(["Дача", "folder “Старое”"]);
-    expect(outline(view.element)).toHaveLength(8);
+    expect(outline(view.element)).toHaveLength(10);
   });
 
   test("неполный отчёт без закрытых задач", () => {

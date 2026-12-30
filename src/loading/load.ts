@@ -1,8 +1,9 @@
+import type { TodoFolder } from "../priorities/model";
+import type { FolderData } from "../priorities/tree";
 import { compareNames } from "../report/listOrder";
 import type { HistoryEvent, Task, TaskList } from "../report/model";
 import type { Api } from "../zenkit/api";
 import { ZenkitError } from "../zenkit/errors";
-import type { Folder } from "../zenkit/parse";
 
 /** На сколько часы устройства могут спешить относительно часов Zenkit. */
 const CLOCK_DIFFERENCE_MS = 5 * 60_000;
@@ -11,7 +12,7 @@ const CLOCK_DIFFERENCE_MS = 5 * 60_000;
 const MAX_REREADS = 3;
 
 /** Данные, полученные из Zenkit за одну загрузку. */
-export interface Snapshot {
+export interface Snapshot extends FolderData {
   /** Все списки To Do, в том числе незагруженные. */
   readonly lists: readonly TaskList[];
   readonly events: readonly HistoryEvent[];
@@ -26,17 +27,17 @@ export interface Snapshot {
 
 /** Данные для отчёта: события с момента `since` и задачи списков, которых эти события касаются. */
 export async function loadSince(api: Api, since: number, now: number): Promise<Snapshot> {
-  const folders = await loadFolders(api);
+  const [folderOrder, folders] = await loadFolders(api);
   const feeds = await loadFeeds(folders, (folder) => api.eventsSince(folder.id, since));
   const lists = folders.flatMap((folder) => folder.lists);
   const touched = touchedLists(lists, feeds.events);
   const entries = await loadTasks(api, touched);
-  return snapshot({ lists, feeds, entries, since, now });
+  return snapshot({ folders, folderOrder, lists, feeds, entries, since, now });
 }
 
 /** Данные для элементов без даты: вся история и задачи всех списков. */
 export async function loadAll(api: Api, now: number): Promise<Snapshot> {
-  const folders = await loadFolders(api);
+  const [folderOrder, folders] = await loadFolders(api);
   const lists = folders.flatMap((folder) => folder.lists);
   // Загрузка длится больше минуты, и за это время что-то могут закрыть, открыть, переименовать или перенести.
   // Задача и её история не должны разойтись, иначе закрытая задача выглядела бы закрытой без даты. Поэтому
@@ -61,7 +62,7 @@ export async function loadAll(api: Api, now: number): Promise<Snapshot> {
     changed = touchedLists(lists, added);
   }
   entries = { tasks: entries.tasks, failed: [...entries.failed, ...changed] };
-  return snapshot({ lists, feeds, entries, since: null, now });
+  return snapshot({ folders, folderOrder, lists, feeds, entries, since: null, now });
 }
 
 /** Заменяет задачи списков `lists` на прочитанные заново. */
@@ -75,7 +76,7 @@ function replaceTasks(entries: Entries, lists: readonly TaskList[], updated: Ent
 
 interface Feeds {
   readonly events: readonly HistoryEvent[];
-  readonly failed: readonly Folder[];
+  readonly failed: readonly TodoFolder[];
 }
 
 interface Entries {
@@ -83,7 +84,7 @@ interface Entries {
   readonly failed: readonly TaskList[];
 }
 
-const loadFolders = async (api: Api): Promise<Folder[]> => (await keyFirst(api.checkKey(), api.folders()))[1];
+const loadFolders = (api: Api) => keyFirst(api.folderOrder(), api.todoFolders());
 
 /**
  * Ждёт проверку ключа и перечень папок. Ошибка ключа важнее: с неверным ключом перечень папок приходит пустым,
@@ -101,8 +102,8 @@ export async function keyFirst<Key, Folders>(key: Promise<Key>, folders: Promise
 }
 
 async function loadFeeds(
-  folders: readonly Folder[],
-  load: (folder: Folder) => Promise<HistoryEvent[]>,
+  folders: readonly TodoFolder[],
+  load: (folder: TodoFolder) => Promise<HistoryEvent[]>,
 ): Promise<Feeds> {
   const { values, failed, firstError } = await settle(folders, load);
   if (folders.length > 0 && failed.length === folders.length) {
@@ -124,17 +125,21 @@ function touchedLists(lists: readonly TaskList[], events: readonly HistoryEvent[
 }
 
 function snapshot(parts: {
+  folders: readonly TodoFolder[];
+  folderOrder: readonly number[] | null;
   lists: readonly TaskList[];
   feeds: Feeds;
   entries: Entries;
   since: number | null;
   now: number;
 }): Snapshot {
-  const { lists, feeds, entries, since, now } = parts;
+  const { folders, folderOrder, lists, feeds, entries, since, now } = parts;
   const failedLists = new Set([...feeds.failed.flatMap((folder) => folder.lists), ...entries.failed]);
   // В ленте папки без списков могут быть закрытия задач, которые потом перенесли в другую папку.
   const failedFolders = feeds.failed.filter((folder) => folder.lists.length === 0);
   return {
+    folders,
+    folderOrder,
     lists,
     events: feeds.events,
     tasks: entries.tasks,

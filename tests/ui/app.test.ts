@@ -75,6 +75,7 @@ describe("отчёт", () => {
     expect(root.textContent).toContain("Loading data from Zenkit…");
     await showsReport("Friday, 25 December 2026");
     expect(outline(root)).toEqual([
+      "[Дом]",
       "# Покупки",
       "✓ Подарок на день рождения 13:05",
       "(Продукты на неделю open)",
@@ -89,6 +90,7 @@ describe("отчёт", () => {
     start("/?date=2026-12-24");
     await showsReport("Thursday, 24 December 2026");
     expect(outline(root)).toEqual([
+      "[Дом]",
       "# Покупки",
       "(Продукты на неделю open)",
       "- ✓ Кофе 11:00",
@@ -252,7 +254,7 @@ describe("элементы без даты", () => {
     clickLink(root, "Items without a closing date");
     expect(address()).toBe("/?view=undated");
     await shows("1 task and 2 subtasks");
-    expect(outline(root)).toEqual(["# Покупки", "Список из старого приложения", "- Лампочки", "- Батарейки"]);
+    expect(outline(root)).toEqual(["[Дом]", "# Покупки", "Список из старого приложения", "- Лампочки", "- Батарейки"]);
     clickLink(root, "Back to report");
     await showsReport("Friday, 25 December 2026");
   });

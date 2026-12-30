@@ -1,6 +1,9 @@
+import type { FolderData } from "../priorities/tree";
 import { shiftDate } from "../report/dayBounds";
 import type { DayReport, ListSection, TaskEntry } from "../report/model";
 import type { ZenkitErrorReason } from "../zenkit/errors";
+import { completedTree } from "./completedTree";
+import type { CompletedList } from "./completedTree";
 import { dayText, timeText } from "./dates";
 import { alertBox, button, el, loadingBox, nameList, screenLink, taskLink } from "./dom";
 import type { Navigate } from "./dom";
@@ -10,7 +13,7 @@ import type { BadDate } from "./route";
 
 export type ReportState =
   | { readonly status: "loading"; readonly date: string }
-  | { readonly status: "ready"; readonly date: string; readonly report: DayReport }
+  | { readonly status: "ready"; readonly date: string; readonly report: DayReport; readonly folders: FolderData }
   | { readonly status: "error"; readonly date: string; readonly reason: ZenkitErrorReason }
   | { readonly status: "bad-date"; readonly problem: BadDate };
 
@@ -47,6 +50,9 @@ export function createReportView({ navigate, onRefresh, onRetry }: ReportViewOpt
   const dateInput = el("input", { type: "date", id: "report-date", min: MIN_DATE });
   /** Дата показанного отчёта; в поле в это время может быть недописанная. */
   let shownDate = "";
+  /** Свёрнутые папки и списки: после «Refresh» они остаются свёрнутыми, а у другого дня всё раскрыто. */
+  const collapsed = new Set<string>();
+  let collapsedDate = "";
   let typing = false;
   let typingTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -127,7 +133,11 @@ export function createReportView({ navigate, onRefresh, onRetry }: ReportViewOpt
       case "error":
         return [heading, alertBox(el("p", {}, errorText(state.reason)), button("Retry", onRetry))];
       case "ready":
-        return [heading, ...reportContent(state.report, onRefresh)];
+        if (collapsedDate !== state.date) {
+          collapsedDate = state.date;
+          collapsed.clear();
+        }
+        return [heading, ...reportContent(state.report, state.folders, collapsed, onRefresh)];
     }
   }
 
@@ -161,7 +171,12 @@ export function createReportView({ navigate, onRefresh, onRetry }: ReportViewOpt
   };
 }
 
-function reportContent(report: DayReport, onRefresh: () => void): Node[] {
+function reportContent(
+  report: DayReport,
+  folders: FolderData,
+  collapsed: Set<string>,
+  onRefresh: () => void,
+): Node[] {
   const incomplete = report.failedLists.length > 0;
   const nodes: Node[] = [];
   if (report.lists.length > 0) {
@@ -184,19 +199,16 @@ function reportContent(report: DayReport, onRefresh: () => void): Node[] {
   if (report.lists.length === 0) {
     const text = incomplete ? "No completed tasks in the loaded lists" : "No completed tasks on this day";
     nodes.push(el("p", { className: "empty" }, text));
+  } else {
+    nodes.push(completedTree(folders, new Map(report.lists.map((list) => [list.listId, listItems(list)])), collapsed));
   }
-  nodes.push(...report.lists.map(listSection));
   return nodes;
 }
 
-function listSection(list: ListSection): HTMLElement {
-  return el(
-    "section",
-    { className: "list" },
-    el("h2", {}, list.name),
-    el("ul", { className: "tasks" }, ...list.tasks.map((task) => taskItem(task, list.shortId))),
-  );
-}
+const listItems = ({ shortId, tasks }: ListSection): CompletedList => ({
+  taskCount: tasks.filter(({ closedAt }) => closedAt !== null).length,
+  items: tasks.map((task) => taskItem(task, shortId)),
+});
 
 function taskItem(task: TaskEntry, listShortId: string): HTMLElement {
   const title = taskLink(task.title, listShortId, task.shortId);
@@ -212,7 +224,7 @@ function taskItem(task: TaskEntry, listShortId: string): HTMLElement {
   const subtasks = task.subtasks.map(({ text, closedAt }) =>
     el("li", {}, closedItem(el("span", { className: "title" }, text), closedAt)),
   );
-  return el("li", {}, line, subtasks.length > 0 ? el("ul", { className: "subtasks" }, ...subtasks) : null);
+  return el("li", { className: "completed-task" }, line, subtasks.length > 0 ? el("ul", { className: "subtasks" }, ...subtasks) : null);
 }
 
 function closedItem(title: HTMLElement, closedAt: number): HTMLElement {

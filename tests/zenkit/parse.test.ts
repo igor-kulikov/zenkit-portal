@@ -4,7 +4,6 @@ import {
   parseEvent,
   groupByList,
   parseFeedPage,
-  parseFolders,
   parseListFields,
   parsePriorityTasks,
   parseStage,
@@ -38,34 +37,6 @@ function expectUnexpected(action: () => unknown) {
 function without(source: object, field: string): object {
   return Object.fromEntries(Object.entries(source).filter(([name]) => name !== field));
 }
-
-describe("parseFolders", () => {
-  test("остаются только действующие списки To Do, папки без списков сохраняются", () => {
-    expect(parseFolders(folders)).toEqual([
-      {
-        id: 1,
-        name: "Дом",
-        lists: [
-          { id: 11, shortId: "def", name: "Ремонт", folderId: 1 },
-          { id: 10, shortId: "abc", name: "Покупки", folderId: 1 },
-        ],
-      },
-      { id: 2, name: "Работа", lists: [{ id: 20, shortId: "ghi", name: "Проект", folderId: 2 }] },
-      { id: 3, name: "Пустая папка", lists: [] },
-    ]);
-  });
-
-  test("неожиданный ответ", () => {
-    expectUnexpected(() => parseFolders({}));
-    expectUnexpected(() => parseFolders([null]));
-    for (const field of ["id", "name", "lists"]) {
-      expectUnexpected(() => parseFolders([without(folders[0]!, field)]));
-    }
-    for (const field of ["id", "shortId", "name", "resourceType", "deprecated_at"]) {
-      expectUnexpected(() => parseFolders([{ id: 1, name: "Дом", lists: [without(folders[0]!.lists[0]!, field)] }]));
-    }
-  });
-});
 
 describe("parseStage", () => {
   test("закрытый этап определяется по роли, а не по названию", () => {
@@ -128,6 +99,14 @@ describe("parseTasks", () => {
 });
 
 describe("parseTodoFolders", () => {
+  test("остаются только действующие списки To Do, папки без списков сохраняются", () => {
+    expect(parseTodoFolders(folders).map(({ name, lists }) => [name, ...lists.map((list) => list.name)])).toEqual([
+      ["Дом", "Ремонт", "Покупки"],
+      ["Работа", "Проект"],
+      ["Пустая папка"],
+    ]);
+  });
+
   test("вложенность, порядок и вид папок", () => {
     const parsed = parseTodoFolders([...folders, ...nestedFolders]);
     expect(parsed.map(({ lists, ...folder }) => folder)).toEqual([
@@ -147,8 +126,12 @@ describe("parseTodoFolders", () => {
 
   test("неожиданный ответ", () => {
     expectUnexpected(() => parseTodoFolders({}));
+    expectUnexpected(() => parseTodoFolders([null]));
     for (const field of ["id", "name", "lists", "resourceType"]) {
       expectUnexpected(() => parseTodoFolders([without(folders[0]!, field)]));
+    }
+    for (const field of ["id", "shortId", "name", "resourceType", "deprecated_at"]) {
+      expectUnexpected(() => parseTodoFolders([{ ...folders[0], lists: [without(folders[0]!.lists[0]!, field)] }]));
     }
     expectUnexpected(() => parseTodoFolders([{ ...folders[0], sortOrder: "первая" }]));
   });
