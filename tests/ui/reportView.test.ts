@@ -242,9 +242,9 @@ describe("отчёт", () => {
   });
 
   test.each([
-    [3, 5, "Closed: 3 tasks and 5 subtasks"],
-    [3, 0, "Closed: 3 tasks and 0 subtasks"],
-    [0, 1, "Closed: 0 tasks and 1 subtask"],
+    [3, 5, "Completed: 3 tasks and 5 subtasks"],
+    [3, 0, "Completed: 3 tasks and 0 subtasks"],
+    [0, 1, "Completed: 0 tasks and 1 subtask"],
   ])("количество: %i и %i", (closedTaskCount, closedSubtaskCount, total) => {
     ready({ ...full, closedTaskCount, closedSubtaskCount });
     expect(view.element.querySelector("h1 + .total")?.textContent).toBe(total);
@@ -252,7 +252,7 @@ describe("отчёт", () => {
 
   test("количество видно и в неполном отчёте", () => {
     ready({ ...full, failedLists: ["Дача"] });
-    expect(text()).toContain("Closed: 1 task and 3 subtasks");
+    expect(text()).toContain("Completed: 1 task and 3 subtasks");
   });
 
   test("количества нет при загрузке, ошибке, неверной дате и пустом дне", () => {
@@ -265,9 +265,9 @@ describe("отчёт", () => {
     ];
     for (const state of states) {
       ready(full);
-      expect(text()).toContain("Closed:");
+      expect(text()).toContain("Completed:");
       render(state);
-      expect(text()).not.toContain("Closed:");
+      expect(text()).not.toContain("Completed:");
     }
   });
 
@@ -280,7 +280,7 @@ describe("отчёт", () => {
       "- ✓ Сыр 09:30",
       "✓ Подарок 18:07",
       "# Ремонт",
-      "(Стены closed)",
+      "(Стены completed)",
       "- ✓ Краска 00:00",
     ]);
     expect(view.element.querySelector("[role=alert]")).toBeNull();
@@ -317,7 +317,7 @@ describe("отчёт", () => {
 describe("состояния", () => {
   test("ничего не закрыто", () => {
     ready(empty);
-    expect(text()).toContain("No closed tasks on this day");
+    expect(text()).toContain("No completed tasks on this day");
     expect(view.element.querySelector("[role=alert]")).toBeNull();
   });
 
@@ -332,8 +332,8 @@ describe("состояния", () => {
   test("неполный отчёт без закрытых задач", () => {
     ready({ ...empty, failedLists: ["Дача"] });
     expect(text()).toContain("The report is incomplete");
-    expect(text()).toContain("No closed tasks in the loaded lists");
-    expect(text()).not.toContain("No closed tasks on this day");
+    expect(text()).toContain("No completed tasks in the loaded lists");
+    expect(text()).not.toContain("No completed tasks on this day");
   });
 
   test("загрузка: выбор дня работает, прежних данных нет", () => {

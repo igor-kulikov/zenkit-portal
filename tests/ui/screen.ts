@@ -35,6 +35,23 @@ export function outline(root: ParentNode): string[] {
   });
 }
 
+const pointer = (type: string, target: EventTarget, y: number) =>
+  target.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, isPrimary: true, clientX: 10, clientY: y }));
+
+/** Перетаскивает задачу за ручку на место с номером `place`, считая с 1. В jsdom нет размеров, поэтому они заданы. */
+export function dragTask(root: ParentNode, title: string, place: number): void {
+  const ROW = 40;
+  const row = byText(root, ".title", title)!.closest("li")!;
+  const queue = [...root.querySelectorAll<HTMLElement>(".queue-row")];
+  root.querySelector(".queue-column")!.getBoundingClientRect = () => new DOMRect(0, 0, 200, 4000);
+  queue.forEach((item, index) => (item.getBoundingClientRect = () => new DOMRect(0, index * ROW, 200, ROW)));
+  const previous = queue.filter((item) => item !== row)[place - 2];
+  const y = previous === undefined ? 1 : previous.getBoundingClientRect().bottom - 1;
+  pointer("pointerdown", row.querySelector(".handle")!, 0);
+  pointer("pointermove", document, y);
+  pointer("pointerup", document, y);
+}
+
 export function submitKey(root: ParentNode, key: string): void {
   root.querySelector<HTMLInputElement>("input[type=password]")!.value = key;
   clickButton(root, "Save");

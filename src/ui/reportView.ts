@@ -165,7 +165,7 @@ function reportContent(report: DayReport, onRefresh: () => void): Node[] {
   const incomplete = report.failedLists.length > 0;
   const nodes: Node[] = [];
   if (report.lists.length > 0) {
-    const total = `Closed: ${tasksText(report.closedTaskCount)} and ${subtasksText(report.closedSubtaskCount)}`;
+    const total = `Completed: ${tasksText(report.closedTaskCount)} and ${subtasksText(report.closedSubtaskCount)}`;
     nodes.push(el("p", { className: "total" }, total));
   }
   nodes.push(
@@ -182,7 +182,7 @@ function reportContent(report: DayReport, onRefresh: () => void): Node[] {
     );
   }
   if (report.lists.length === 0) {
-    const text = incomplete ? "No closed tasks in the loaded lists" : "No closed tasks on this day";
+    const text = incomplete ? "No completed tasks in the loaded lists" : "No completed tasks on this day";
     nodes.push(el("p", { className: "empty" }, text));
   }
   nodes.push(...report.lists.map(listSection));
@@ -206,7 +206,7 @@ function taskItem(task: TaskEntry, listShortId: string): HTMLElement {
           "div",
           { className: "item heading-only" },
           title,
-          el("span", { className: "state" }, task.closed ? "closed" : "open"),
+          el("span", { className: "state" }, task.closed ? "completed" : "open"),
         )
       : closedItem(title, task.closedAt);
   const subtasks = task.subtasks.map(({ text, closedAt }) =>

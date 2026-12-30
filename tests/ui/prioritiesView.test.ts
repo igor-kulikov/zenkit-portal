@@ -6,7 +6,7 @@ import { createPrioritiesView } from "../../src/ui/prioritiesView";
 import type { PrioritiesView } from "../../src/ui/prioritiesView";
 import type { ZenkitErrorReason } from "../../src/zenkit/errors";
 import { open } from "../priorities/builders";
-import { byText, clickButton, clickLink, hasButton, isDisabled } from "./screen";
+import { byText, clickButton, clickLink, dragTask, hasButton, isDisabled } from "./screen";
 
 const list = (id: number, name: string, folderId: number): TodoList => ({
   id,
@@ -27,8 +27,8 @@ const FOLDERS = [
   folder(1, "Дом", null, list(10, "Покупки", 1), list(11, "Ремонт", 1)),
   folder(2, "Дача", 1, list(20, "Огород", 2)),
 ];
-const QUEUE = [open("a", 1, { title: "Купить краску" }), open("b", 2, { listId: 11 }), open("c", 3), open("d", 4)];
-const WAITING = [open("x", null, { title: "Позвонить" }), open("y", null, { listId: 20 }), open("z", null, { listId: 20 })];
+const QUEUE = [open("a", 1, { title: "Купить краску", subtasks: ["Белую", "Серую"] }), open("b", 2, { listId: 11 }), open("c", 3), open("d", 4)];
+const WAITING = [open("x", null, { title: "Позвонить", subtasks: ["Найти номер"] }), open("y", null, { listId: 20 }), open("z", null, { listId: 20 })];
 const LOADED_AT = new Date(2026, 11, 25, 9, 5).getTime();
 
 function state(queue: OpenTask[] = QUEUE, waiting = WAITING, fields: Partial<PriorityState> = {}): PriorityState {
@@ -64,15 +64,15 @@ const text = () => view.element.textContent;
 const alerts = () => [...view.element.querySelectorAll("[role=alert]")].map((node) => node.textContent);
 const rows = () => [...view.element.querySelectorAll<HTMLElement>(".queue-row")];
 const row = (index: number) => rows()[index]!;
-const numberOf = (index: number) => row(index).querySelector("input")!;
 const control = (label: string) => view.element.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
 
-/** Очередь построчно: номер, название, список. */
+/** Очередь построчно: название, список. */
 const queueLines = () =>
-  rows().map((item) =>
-    [item.querySelector("input")!.value, ...[...item.querySelector(".task-text")!.children].map((part) => part.textContent)].join(
-      " | ",
-    ),
+  rows().map((item) => [...item.querySelector(".task-text")!.children].map((part) => part.textContent).join(" | "));
+/** Раскрытые подзадачи. */
+const subtasksOf = (title: string) =>
+  [...byText(view.element, ".title", title)!.closest(".task-row")!.querySelectorAll(".task-subtasks li")].map(
+    (item) => item.textContent,
   );
 
 /** Видимая часть дерева построчно: название и количество, у задачи — название. */
@@ -90,17 +90,6 @@ function treeLines(root: Element = view.element.querySelector(".tree")!, indent 
 }
 
 const toggle = (name: string) => byText(view.element, ".branch-name", name)!.closest("summary")!.click();
-
-function type(index: number, value: string, finish: "Enter" | "blur" = "Enter") {
-  const input = numberOf(index);
-  input.focus();
-  input.value = value;
-  if (finish === "Enter") {
-    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-  } else {
-    input.blur();
-  }
-}
 
 describe("состояния", () => {
   test("первая загрузка: через 15 секунд — почему она долгая", () => {
@@ -140,10 +129,10 @@ describe("состояния", () => {
       "No priority 3 tasks",
     ]);
     expect(queueLines()).toEqual([
-      "1 | Купить краску | Покупки",
-      "2 | Задача b | Ремонт",
-      "3 | Задача c | Покупки",
-      "4 | Задача d | Покупки",
+      "Купить краску | Покупки",
+      "Задача b | Ремонт",
+      "Задача c | Покупки",
+      "Задача d | Покупки",
     ]);
     expect(row(0).querySelector("a")?.href).toBe("https://todo.zenkit.com/i/l10/a");
     expect(alerts()).toEqual([]);
@@ -154,8 +143,8 @@ describe("состояния", () => {
   test("очередь пуста", () => {
     view.render(state([]));
     expect(text()).toContain("Priority queue 0 tasks");
-    expect(text()).toContain(
-      "The queue is empty. Drag your most important task here or click “Add to queue” next to it",
+    expect(view.element.querySelector(".queue-column .note")?.textContent).toBe(
+      "The queue is empty. Drag your most important task here",
     );
   });
 
@@ -184,7 +173,7 @@ describe("состояния", () => {
     expect(alert.lastElementChild?.textContent).toBe(
       "Tasks from these lists are still in the queue and will appear once the lists load",
     );
-    expect(control("Move to top: Задача d").disabled).toBe(false);
+    expect(control("Remove: Задача d").disabled).toBe(false);
   });
 
   test("обновление показанных данных: порядок прежний, действия отключены", () => {
@@ -194,12 +183,13 @@ describe("состояния", () => {
     expect(text()).toContain("Loading data from Zenkit…");
     expect(text()).toContain("Data as of 09:05");
     expect(queueLines()).toHaveLength(4);
-    const controls = view.element.querySelectorAll<HTMLButtonElement | HTMLInputElement>(".task-row button, .task-row input");
-    expect(controls.length).toBeGreaterThan(0);
+    const controls = view.element.querySelectorAll<HTMLButtonElement>("button.remove");
+    expect(controls).toHaveLength(4);
     expect([...controls].every(({ disabled }) => disabled)).toBe(true);
     expect(view.element.querySelectorAll(".handle:not(.disabled)")).toHaveLength(0);
     expect(isDisabled(view.element, "Refresh")).toBe(true);
-    // Вид дерева можно менять и во время загрузки.
+    // Смотреть подзадачи и менять вид дерева можно и во время загрузки.
+    expect(control("Subtasks (2): Купить краску").disabled).toBe(false);
     expect(isDisabled(view.element, "Collapse All")).toBe(false);
     expect(isDisabled(view.element, "Expand All")).toBe(false);
     view.render(state());
@@ -211,7 +201,7 @@ describe("состояния", () => {
     view.render(state(QUEUE, WAITING, { loadError: "unavailable" }));
     expect(alerts()).toEqual(["Could not get data from Zenkit: the service is not respondingRetry"]);
     expect(text()).toContain("Data as of 09:05");
-    expect(control("Move to top: Задача d").disabled).toBe(false);
+    expect(control("Remove: Задача d").disabled).toBe(false);
     clickButton(view.element, "Retry");
     expect(options.onRefresh).toHaveBeenCalledOnce();
   });
@@ -231,11 +221,13 @@ describe("состояния", () => {
 
   test("HTML в названиях задачи, списка и папки выводится как текст", () => {
     const html = "<img src=x onerror=alert(1)>";
-    const named = state([open("a", 1, { title: html })], [open("x", null, { title: html })]);
+    const named = state([open("a", 1, { title: html, subtasks: [html] })], [open("x", null, { title: html })]);
     const folders = [folder(1, html, null, list(10, html, 1))];
     view.render({ ...named, snapshot: { ...named.snapshot!, folders, lists: folders[0]!.lists } });
+    control(`Subtasks (1): ${html}`).click();
+    expect(subtasksOf(html)).toEqual([html]);
     expect(view.element.querySelector("img")).toBeNull();
-    expect(queueLines()).toEqual([`1 | ${html} | ${html}`]);
+    expect(queueLines()).toEqual([`${html} | ${html}`]);
     expect(treeLines()[0]).toBe(`${html} 1`);
   });
 });
@@ -243,213 +235,112 @@ describe("состояния", () => {
 describe("задача в очереди", () => {
   beforeEach(() => view.render(state()));
 
-  test.each([
-    ["Move to top: Задача c", { kind: "place", task: "c", after: null }],
-    ["Move up: Задача b", { kind: "place", task: "b", after: null }],
-    ["Move up: Задача c", { kind: "place", task: "c", after: "a" }],
-    ["Move down: Купить краску", { kind: "place", task: "a", after: "b" }],
-    ["Move down: Задача c", { kind: "place", task: "c", after: "d" }],
-    ["Move to bottom: Купить краску", { kind: "place", task: "a", after: "d" }],
-    ["Remove: Задача b", { kind: "remove", task: "b" }],
-  ])("«%s»", (label, move) => {
-    control(label).click();
-    expect(options.onMove.mock.calls).toEqual([[move]]);
-  });
-
-  test("кнопки, которые ничего не изменят, отключены", () => {
-    const disabledIn = (index: number) =>
-      [...row(index).querySelectorAll("button")].filter((node) => node.disabled).map((node) => node.title);
-    expect(disabledIn(0)).toEqual(["Move to top", "Move up"]);
-    expect(disabledIn(1)).toEqual([]);
-    expect(disabledIn(3)).toEqual(["Move down", "Move to bottom"]);
-    view.render(state(QUEUE.slice(0, 1)));
-    expect(disabledIn(0)).toEqual(["Move to top", "Move up", "Move down", "Move to bottom"]);
-  });
-
-  test("у значков нет текста, ручка скрыта от программ чтения с экрана", () => {
-    expect([...row(0).querySelectorAll("button")].map((node) => node.textContent)).toEqual(["", "", "", "", ""]);
+  test("есть только ручка, подзадачи и «Remove»: ни номера, ни кнопок перемещения", () => {
+    expect(view.element.querySelector("input")).toBeNull();
+    expect([...row(0).querySelectorAll("button")].map((node) => node.title)).toEqual(["Subtasks", "Remove"]);
+    expect([...row(1).querySelectorAll("button")].map((node) => node.title)).toEqual(["Remove"]);
     expect(row(0).querySelector(".handle")?.getAttribute("aria-hidden")).toBe("true");
-    expect(numberOf(0).ariaLabel).toBe("Position in queue: Купить краску");
   });
 
-  test.each<[number, string, string | null]>([
-    [3, "1", null],
-    [3, "2", "a"],
-    [0, "3", "c"],
-    [0, " 4 ", "d"],
-    [0, "999", "d"],
-    [0, "99999999999999999999999", "d"],
-  ])("номер: задача с индексом %i на место «%s»", (index, value, after) => {
-    type(index, value);
-    expect(options.onMove.mock.calls).toEqual([[{ kind: "place", task: QUEUE[index]!.shortId, after }]]);
+  test("«Remove» убирает задачу из очереди", () => {
+    control("Remove: Задача b").click();
+    expect(options.onMove.mock.calls).toEqual([[{ kind: "remove", task: "b" }]]);
   });
 
-  test("номер принимается и при уходе с поля, но только один раз", () => {
-    type(3, "1", "blur");
-    expect(options.onMove).toHaveBeenCalledOnce();
-    type(3, "1", "Enter");
-    numberOf(3).blur();
-    expect(options.onMove).toHaveBeenCalledTimes(2);
-  });
-
-  test.each(["", "0", "-1", "1.5", "1,5", "abc", "2"])("номер «%s» возвращается к прежнему", (value) => {
-    type(1, value);
-    expect(numberOf(1).value).toBe("2");
-    expect(options.onMove).not.toHaveBeenCalled();
-  });
-
-  test("недописанный номер не пропадает, когда приходит результат сохранения", () => {
-    const input = numberOf(2);
-    input.focus();
-    input.value = "";
-    view.render(state(QUEUE, WAITING, { saving: "saved" }));
-    expect(input.value).toBe("");
-    expect(options.onMove).not.toHaveBeenCalled();
-  });
-
-  describe("щелчок сразу после ввода номера", () => {
-    /** Нажатие мыши: фокус уходит с поля между `mousedown` и `click`. */
-    const press = (target: HTMLElement, from: HTMLElement) => {
-      target.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
-      from.blur();
-    };
-    const typing = (index: number, value: string) => {
-      const input = numberOf(index);
-      input.focus();
-      input.value = value;
-      return input;
-    };
-
-    test("пока кнопка мыши нажата, строки не сдвигаются; сначала действует номер, затем нажатая кнопка", () => {
-      view.render(state());
-      const input = typing(1, "4");
-      press(control("Remove: Задача b"), input);
-      expect(options.onMove).not.toHaveBeenCalled();
-      control("Remove: Задача b").click();
-      expect(options.onMove.mock.calls).toEqual([
-        [{ kind: "place", task: "b", after: "d" }],
-        [{ kind: "remove", task: "b" }],
-      ]);
-    });
-
-    test("щелчка не последовало: номер действует после отпускания", () => {
-      vi.useFakeTimers();
-      view.render(state());
-      const input = typing(1, "4");
-      press(row(2), input);
-      expect(options.onMove).not.toHaveBeenCalled();
-      document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
-      vi.runAllTimers();
-      expect(options.onMove).toHaveBeenCalledExactlyOnceWith({ kind: "place", task: "b", after: "d" });
-    });
-
-    test("вместо щелчка браузер начал перетаскивать ссылку", () => {
-      view.render(state());
-      const input = typing(1, "4");
-      press(row(2), input);
-      document.dispatchEvent(new Event("dragstart", { bubbles: true }));
-      expect(options.onMove).toHaveBeenCalledOnce();
-    });
-  });
-
-  test("недописанный номер и фокус остаются, когда строка переезжает", () => {
-    view.render(state());
-    const input = numberOf(1);
-    input.focus();
-    input.value = "7";
-    view.render(state([QUEUE[1]!, QUEUE[0]!, QUEUE[2]!, QUEUE[3]!]));
-    expect(document.activeElement).toBe(input);
-    expect(input.value).toBe("7");
-    expect(options.onMove).not.toHaveBeenCalled();
-  });
-
-  test("если фокус вернуть нельзя, поле снова показывает настоящий номер", () => {
-    view.render(state());
-    const input = numberOf(1);
-    input.focus();
-    input.value = "7";
-    view.render(state([QUEUE[1]!, QUEUE[0]!, QUEUE[2]!, QUEUE[3]!], WAITING, { loading: true }));
-    view.render(state());
-    input.focus();
-    input.blur();
-    expect(input.value).toBe("2");
-    expect(options.onMove).not.toHaveBeenCalled();
-  });
-
-  test("после перемещения номера новые", () => {
-    view.render(state([QUEUE[3]!, ...QUEUE.slice(0, 3)]));
-    expect(queueLines().map((line) => line.slice(0, 5))).toEqual(["1 | З", "2 | К", "3 | З", "4 | З"]);
+  test.each<[string, number, string | null]>([
+    ["Задача c", 1, null],
+    ["Задача d", 2, "a"],
+    ["Купить краску", 4, "d"],
+  ])("перетаскивание: «%s» на место %i", (title, place, after) => {
+    const { shortId } = QUEUE.find((task) => task.title === title)!;
+    dragTask(view.element, title, place);
+    expect(options.onMove.mock.calls).toEqual([[{ kind: "place", task: shortId, after }]]);
   });
 });
 
-describe("фокус после действия", () => {
-  /** Как в портале: перемещение сразу видно на экране. */
-  const live = (initial: OpenTask[]) => {
-    let queue = initial;
+describe("подзадачи", () => {
+  test("свёрнуты, раскрываются и сворачиваются нажатием — в очереди и в дереве", () => {
+    view.render(state());
+    toggle("Покупки");
+    for (const [title, label, subtasks] of [
+      ["Купить краску", "Subtasks (2): Купить краску", ["Белую", "Серую"]],
+      ["Позвонить", "Subtasks (1): Позвонить", ["Найти номер"]],
+    ] as const) {
+      expect(control(label).textContent).toBe(String(subtasks.length));
+      expect(control(label).ariaExpanded).toBe("false");
+      expect(subtasksOf(title)).toEqual([]);
+      control(label).click();
+      expect(control(label).ariaExpanded).toBe("true");
+      expect(subtasksOf(title)).toEqual(subtasks);
+      control(label).click();
+      expect(control(label).ariaExpanded).toBe("false");
+      expect(subtasksOf(title)).toEqual([]);
+    }
+    expect(options.onMove).not.toHaveBeenCalled();
+  });
+
+  test("без невыполненных подзадач кнопки нет", () => {
+    view.render(state());
+    expect(control("Subtasks (0): Задача b")).toBeNull();
+    control("Subtasks (2): Купить краску").click();
+    view.render(state([{ ...QUEUE[0]!, subtasks: [] }, ...QUEUE.slice(1)]));
+    expect(control("Subtasks (0): Купить краску")).toBeNull();
+    expect(subtasksOf("Купить краску")).toEqual([]);
+  });
+
+  test("остаются раскрытыми после обновления и перемещения между деревом и очередью, фокус на кнопке", () => {
+    view.render(state());
+    const button = control("Subtasks (2): Купить краску");
+    button.focus();
+    button.click();
+    const changed = { ...QUEUE[0]!, subtasks: ["Серую", "Чёрную", "Синюю"] };
+    view.render(state([QUEUE[1]!, changed]));
+    expect(subtasksOf("Купить краску")).toEqual(["Серую", "Чёрную", "Синюю"]);
+    expect(document.activeElement).toBe(button);
+    view.render(state([QUEUE[1]!], [{ ...changed, priority: null }]));
+    toggle("Покупки");
+    expect(subtasksOf("Купить краску")).toEqual(["Серую", "Чёрную", "Синюю"]);
+  });
+
+  test("«Expand All» и «Collapse All» их не меняют", () => {
+    view.render(state());
+    control("Subtasks (2): Купить краску").click();
+    clickButton(view.element, "Expand All");
+    expect(subtasksOf("Позвонить")).toEqual([]);
+    clickButton(view.element, "Collapse All");
+    expect(subtasksOf("Купить краску")).toHaveLength(2);
+  });
+});
+
+describe("фокус", () => {
+  const focusedLabel = () => document.activeElement?.ariaLabel;
+  const queueHeading = () => view.element.querySelector(".queue-column h2");
+  afterEach(() => options.onMove.mockReset());
+
+  test("«Remove»: та же кнопка следующей задачи, а если её нет — заголовок очереди", () => {
+    let queue = QUEUE.slice(0, 3);
     options.onMove.mockImplementation((move: Move) => {
       queue = applyMove(queue, [...queue, ...WAITING], move);
       view.render(state(queue, WAITING, { saving: "saving" }));
     });
     view.render(state(queue));
-    return (fields: Partial<PriorityState>) => view.render(state(queue, WAITING, fields));
-  };
-  const focusedLabel = () => document.activeElement?.ariaLabel;
-  const queueHeading = () => view.element.querySelector(".queue-column h2");
-  const press = (label: string) => {
-    control(label).focus();
-    control(label).click();
-  };
-  afterEach(() => options.onMove.mockReset());
-
-  test("остаётся на той же кнопке той же задачи, в том числе когда приходит результат сохранения", () => {
-    const update = live(QUEUE);
-    press("Move down: Купить краску");
-    expect(queueLines()[1]).toContain("Купить краску");
-    expect(focusedLabel()).toBe("Move down: Купить краску");
-    update({ saving: "saved" });
-    expect(focusedLabel()).toBe("Move down: Купить краску");
-  });
-
-  test("в браузере, который не ставит фокус на нажатую кнопку, тоже", () => {
-    live(QUEUE);
-    control("Move up: Задача c").click();
-    expect(focusedLabel()).toBe("Move up: Задача c");
-  });
-
-  test.each([
-    ["Move to top: Задача d", "Position in queue: Задача d"],
-    ["Move up: Задача b", "Position in queue: Задача b"],
-    ["Move to bottom: Купить краску", "Position in queue: Купить краску"],
-  ])("«%s»: кнопка отключилась — поле номера", (label, expected) => {
-    const update = live(QUEUE);
-    press(label);
-    expect(focusedLabel()).toBe(expected);
-    update({ saving: "saved" });
-    expect(focusedLabel()).toBe(expected);
-  });
-
-  test("номер, введённый с клавиатуры: фокус остаётся в поле", () => {
-    live(QUEUE);
-    type(0, "3");
-    expect(focusedLabel()).toBe("Position in queue: Купить краску");
-  });
-
-  test("«Remove»: поле номера следующей задачи, а если её нет — заголовок очереди", () => {
-    live(QUEUE.slice(0, 3));
-    press("Remove: Задача b");
-    expect(focusedLabel()).toBe("Position in queue: Задача c");
-    press("Remove: Задача c");
+    // Safari сам не ставит фокус на нажатую кнопку, `click()` — тоже.
+    control("Remove: Задача b").click();
+    expect(focusedLabel()).toBe("Remove: Задача c");
+    view.render(state(queue, WAITING, { saving: "saved" }));
+    expect(focusedLabel()).toBe("Remove: Задача c");
+    control("Remove: Задача c").click();
     expect(document.activeElement).toBe(queueHeading());
-    press("Remove: Купить краску");
+    control("Remove: Купить краску").click();
     expect(queueLines()).toEqual([]);
     expect(document.activeElement).toBe(queueHeading());
   });
 
-  test("сбой вернул задачу на прежнее место: фокус на ней", () => {
-    live(QUEUE);
-    press("Move to top: Задача d");
+  test("строку переставили: фокус остаётся на её кнопке", () => {
     view.render(state());
-    expect(focusedLabel()).toBe("Position in queue: Задача d");
+    control("Remove: Задача b").focus();
+    view.render(state([QUEUE[2]!, QUEUE[3]!, QUEUE[1]!, QUEUE[0]!]));
+    expect(focusedLabel()).toBe("Remove: Задача b");
   });
 
   test("фокус вне очереди не переходит в неё", () => {
@@ -461,15 +352,6 @@ describe("фокус после действия", () => {
     refresh.blur();
     view.render(state());
     expect(document.activeElement).toBe(document.body);
-  });
-
-  test("фокус, который портал сам поставил в поле, не вызывает экранную клавиатуру, а нажатие — вызывает", () => {
-    live(QUEUE);
-    press("Move to top: Задача d");
-    const input = document.activeElement as HTMLInputElement;
-    expect(input.inputMode).toBe("none");
-    input.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
-    expect(input.inputMode).toBe("numeric");
   });
 });
 
@@ -534,13 +416,14 @@ describe("дерево", () => {
     expect(byText(view.element, ".branch-name", "Ремонт")!.closest("summary")).toBeNull();
   });
 
-  test("«Add to queue» ставит задачу последней", () => {
+  test("кнопки «Add to queue» нет: задача попадает в очередь перетаскиванием", () => {
     view.render(state());
     toggle("Покупки");
-    control("Add to queue: Позвонить").click();
+    expect(view.element.querySelector(".tree")!.textContent).not.toContain("Add to queue");
+    dragTask(view.element, "Позвонить", 5);
     expect(options.onMove.mock.calls).toEqual([[{ kind: "place", task: "x", after: "d" }]]);
     view.render(state([]));
-    control("Add to queue: Позвонить").click();
+    dragTask(view.element, "Позвонить", 1);
     expect(options.onMove).toHaveBeenLastCalledWith({ kind: "place", task: "x", after: null });
   });
 
@@ -567,7 +450,7 @@ describe("сбой сохранения", () => {
       "wrong-type",
       "In the list “Дом”, the field “Cross-list priority” is not a number field. Rename it or make it a number field in Zenkit",
     ],
-    ["gone", "The task “Купить краску” was closed, deleted, or moved to another list"],
+    ["gone", "The task “Купить краску” was completed, deleted, or moved to another list"],
     ["offline", "Order not saved: no internet connection"],
     ["unavailable", "Order not saved: Zenkit is not responding"],
     ["rejected", "Order not saved: Zenkit rejected the request"],
@@ -604,5 +487,5 @@ describe("сбой сохранения", () => {
 test("пока идёт сохранение, «Refresh» отключена, а перемещать можно", () => {
   view.render(state(QUEUE, WAITING, { saving: "saving" }));
   expect(isDisabled(view.element, "Refresh")).toBe(true);
-  expect(control("Move to top: Задача c").disabled).toBe(false);
+  expect(control("Remove: Задача c").disabled).toBe(false);
 });

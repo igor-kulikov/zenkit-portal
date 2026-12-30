@@ -8,6 +8,7 @@ export const open = (shortId: string, priority: number | null = null, fields: Pa
   title: `Задача ${shortId}`,
   sortOrder: 0,
   priority,
+  subtasks: [],
   ...fields,
 });
 

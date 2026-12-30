@@ -23,7 +23,7 @@ export function saveErrorText({ reason, listName, titles }: SaveFailure): string
     case "wrong-type":
       return `In the list “${listName}”, the field “${PRIORITY_FIELD_NAME}” is not a number field. Rename it or make it a number field in Zenkit`;
     case "gone":
-      return `The task “${titles[0] ?? ""}” was closed, deleted, or moved to another list`;
+      return `The task “${titles[0] ?? ""}” was completed, deleted, or moved to another list`;
     case "offline":
       return "Order not saved: no internet connection";
     case "unavailable":

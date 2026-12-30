@@ -43,6 +43,8 @@ export interface OpenTask {
   readonly sortOrder: number;
   /** Конечное число или `null`. */
   readonly priority: number | null;
+  /** Тексты невыполненных подзадач в порядке чек-листов. */
+  readonly subtasks: readonly string[];
 }
 
 /** Закрытая задача со значением приоритета: на экране её нет, но место за ней сохраняется. */

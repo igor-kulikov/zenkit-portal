@@ -16,7 +16,7 @@ test("две вкладки внутри nav с подписью, открыта
   expect(tabs.element.tagName).toBe("NAV");
   expect(tabs.element.ariaLabel).toBe("Portal sections");
   expect(links().map((link) => [link.textContent, link.getAttribute("href"), link.getAttribute("aria-current")])).toEqual([
-    ["Closed tasks", "./", "page"],
+    ["Completed tasks", "./", "page"],
     ["Priorities", "./?view=priorities", null],
   ]);
   tabs.show("priorities", { view: "report", date: "2026-12-24" });
@@ -33,6 +33,6 @@ test("вкладка открывает экран и сохраняет фок�
   links()[1]!.focus();
   tabs.show("priorities", { view: "report", date: "2026-12-24" });
   expect(document.activeElement).toBe(links()[1]);
-  clickLink(tabs.element, "Closed tasks");
+  clickLink(tabs.element, "Completed tasks");
   expect(navigate).toHaveBeenLastCalledWith({ view: "report", date: "2026-12-24" });
 });

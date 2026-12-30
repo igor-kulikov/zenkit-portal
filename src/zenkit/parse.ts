@@ -154,12 +154,21 @@ export function parsePriorityTasks(raw: unknown, fields: Omit<ListFields, "loade
         title: string(task, "displayString"),
         sortOrder: numeric(task.sortOrder, "sortOrder"),
         priority: value,
+        subtasks: openSubtasks(task),
       });
     } else if (value !== null) {
       closed.push({ shortId, listId, priority: value });
     }
   }
   return { open, closed, stale: false, newStages };
+}
+
+/** Без чек-листов задача на экране полезна, поэтому их отсутствие — не ошибка. */
+function openSubtasks(task: Json): string[] {
+  return array(task.checklists ?? [], "checklists")
+    .flatMap((checklist) => parseChecklist(checklist).subtasks)
+    .filter(({ closed }) => !closed)
+    .map(({ text }) => text);
 }
 
 function isUnknownNumber(key: string, knownFields: ReadonlySet<string>): boolean {

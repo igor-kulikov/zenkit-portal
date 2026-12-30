@@ -3,7 +3,7 @@ import type { MockInstance } from "vitest";
 import { startApp } from "../../src/ui/app";
 import { createFakeZenkit, FAKE_NOW, json, LISTS, priorityUuid, WRONG_KEY } from "../fake/fakeZenkit";
 import type { FakeZenkit, Override } from "../fake/fakeZenkit";
-import { byText, clickButton, clickLink, hasButton, hasLink, isDisabled, outline, submitKey } from "./screen";
+import { byText, clickButton, clickLink, dragTask, hasButton, hasLink, isDisabled, outline, submitKey } from "./screen";
 
 const KEY = "good-secret-key";
 const STORAGE_NAME = "zenkit-portal.api-key";
@@ -94,7 +94,7 @@ describe("отчёт", () => {
       "- ✓ Кофе 11:00",
       "# Ремонт",
       "✓ <img src=x onerror=alert(1)> Повесить полку 09:00",
-      expect.stringMatching(/^\(Покрасить стены .* closed\)$/),
+      expect.stringMatching(/^\(Покрасить стены .* completed\)$/),
       "- ✓ Купить краску 10:00",
     ]);
   });
@@ -412,6 +412,7 @@ const tabs = () =>
   );
 const queue = () => [...root.querySelectorAll(".queue-row .title")].map((link) => link.textContent);
 const showsQueue = (...titles: string[]) => vi.waitFor(() => expect(queue()).toEqual(titles));
+const drag = (title: string, place: number) => dragTask(root, title, place);
 const press = (label: string) => root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!.click();
 const START = ["Выбрать плитку", "Продукты на неделю", "Подписать договор аренды", "Лампочки для кухни"];
 const isWrite = (method: string) => method === "PUT";
@@ -419,20 +420,20 @@ const isWrite = (method: string) => method === "PUT";
 describe("вкладки", () => {
   test("портал открывается на закрытых задачах, вкладка в адресе", async () => {
     start();
-    expect(tabs()).toEqual(["[Closed tasks]", "Priorities"]);
+    expect(tabs()).toEqual(["[Completed tasks]", "Priorities"]);
     await showsReport("Friday, 25 December 2026");
     clickLink(root, "Priorities");
     expect(address()).toBe("/?view=priorities");
-    expect(tabs()).toEqual(["Closed tasks", "[Priorities]"]);
+    expect(tabs()).toEqual(["Completed tasks", "[Priorities]"]);
     expect(heading()).toBe("Task priorities");
     await showsQueue(...START);
   });
 
   test("обновление страницы оставляет вкладку приоритетов, возврат открывает отчёт за сегодня", async () => {
     start("/?view=priorities");
-    expect(tabs()).toEqual(["Closed tasks", "[Priorities]"]);
+    expect(tabs()).toEqual(["Completed tasks", "[Priorities]"]);
     await showsQueue(...START);
-    clickLink(root, "Closed tasks");
+    clickLink(root, "Completed tasks");
     expect(address()).toBe("/");
     await showsReport("Friday, 25 December 2026");
   });
@@ -441,7 +442,7 @@ describe("вкладки", () => {
     start();
     pickDate("2026-12-24");
     clickLink(root, "Priorities");
-    clickLink(root, "Closed tasks");
+    clickLink(root, "Completed tasks");
     await showsReport("Thursday, 24 December 2026");
     expect(address()).toBe("/?date=2026-12-24");
   });
@@ -455,7 +456,7 @@ describe("вкладки", () => {
     clickLink(root, "Priorities");
     await showsQueue(...START);
     now += DAY_MS;
-    clickLink(root, "Closed tasks");
+    clickLink(root, "Completed tasks");
     await showsReport(day);
     expect(address()).toBe(expected);
   });
@@ -463,9 +464,9 @@ describe("вкладки", () => {
   test("экран элементов без даты — на вкладке отчёта, она ведёт к отчёту", async () => {
     start("/?date=2026-12-24");
     clickLink(root, "Items without a closing date");
-    expect(tabs()).toEqual(["[Closed tasks]", "Priorities"]);
+    expect(tabs()).toEqual(["[Completed tasks]", "Priorities"]);
     clickLink(root, "Priorities");
-    clickLink(root, "Closed tasks");
+    clickLink(root, "Completed tasks");
     await showsReport("Thursday, 24 December 2026");
   });
 
@@ -477,7 +478,7 @@ describe("вкладки", () => {
     await showsReport("Thursday, 24 December 2026");
     history.forward();
     await showsQueue(...START);
-    expect(tabs()).toEqual(["Closed tasks", "[Priorities]"]);
+    expect(tabs()).toEqual(["Completed tasks", "[Priorities]"]);
   });
 
   test("без ключа и на экране ключа вкладок нет", async () => {
@@ -516,7 +517,7 @@ describe("приоритеты", () => {
 
   test("перемещение видно сразу и сохраняется", async () => {
     await openScreen();
-    press("Move to top: Лампочки для кухни");
+    drag("Лампочки для кухни", 1);
     const moved = [START[3]!, ...START.slice(0, 3)];
     expect(queue()).toEqual(moved);
     expect(root.textContent).toContain("Saving…");
@@ -529,14 +530,26 @@ describe("приоритеты", () => {
     );
   });
 
+  test("у задачи видны только невыполненные подзадачи, и после перемещения они остаются раскрытыми", async () => {
+    await openScreen();
+    const subtasks = () => [...root.querySelectorAll(".task-subtasks li")].map((item) => item.textContent);
+    press("Subtasks (1): Продукты на неделю");
+    expect(subtasks()).toEqual(["Сыр"]);
+    drag("Продукты на неделю", 1);
+    await shows("Order saved");
+    expect(subtasks()).toEqual(["Сыр"]);
+    // Портал подзадачи только показывает.
+    expect(requests.filter((path) => path.startsWith("/lists/10/entries/"))).toEqual(["/lists/10/entries/t-food"]);
+  });
+
   test("сохранение продолжается на другой вкладке", async () => {
     await openScreen();
     let release = () => {};
     override = (_path, method) =>
       isWrite(method) ? new Promise((_resolve, reject) => (release = () => reject(new Error()))) : undefined;
-    press("Move to top: Лампочки для кухни");
+    drag("Лампочки для кухни", 1);
     press("Remove: Продукты на неделю");
-    clickLink(root, "Closed tasks");
+    clickLink(root, "Completed tasks");
     await showsReport("Friday, 25 December 2026");
     override = () => undefined;
     release();
@@ -556,9 +569,9 @@ describe("приоритеты", () => {
     };
     await openScreen();
     expect(leaving()).toBe(false);
-    press("Move to top: Лампочки для кухни");
+    drag("Лампочки для кухни", 1);
     expect(leaving()).toBe(true);
-    clickLink(root, "Closed tasks");
+    clickLink(root, "Completed tasks");
     expect(leaving()).toBe(true);
     clickLink(root, "Priorities");
     await shows("Order saved");
@@ -568,7 +581,7 @@ describe("приоритеты", () => {
   test("сбой: сообщение, которое можно закрыть", async () => {
     await openScreen();
     override = (_path, method) => (isWrite(method) ? json({}, 403) : undefined);
-    press("Move to top: Лампочки для кухни");
+    drag("Лампочки для кухни", 1);
     await shows("Zenkit does not allow changes to the list “Покупки”");
     expect(queue()).toEqual(START);
     clickButton(root, "Close");
@@ -586,7 +599,7 @@ describe("приоритеты", () => {
   test("ключ отозвали во время работы: экран ключа вместо сообщения о сбое", async () => {
     await openScreen();
     override = () => json({}, 401);
-    press("Move to top: Лампочки для кухни");
+    drag("Лампочки для кухни", 1);
     await shows("Zenkit did not accept the key");
     expect(heading()).toBe("Zenkit key");
     expect(root.textContent).not.toContain("Order not saved");
@@ -594,12 +607,12 @@ describe("приоритеты", () => {
 
   test("ключ отозвали, пока открыта другая вкладка: она остаётся, экран ключа — при возврате", async () => {
     await openScreen();
-    clickLink(root, "Closed tasks");
+    clickLink(root, "Completed tasks");
     await showsReport("Friday, 25 December 2026");
     clickLink(root, "Priorities");
     override = () => json({}, 401);
-    press("Move to top: Лампочки для кухни");
-    clickLink(root, "Closed tasks");
+    drag("Лампочки для кухни", 1);
+    clickLink(root, "Completed tasks");
     await pause();
     expect(heading()).toBe("Friday, 25 December 2026");
     clickLink(root, "Priorities");
@@ -611,7 +624,7 @@ describe("приоритеты", () => {
     const releases: (() => void)[] = [];
     override = (_path, method) =>
       isWrite(method) ? new Promise((resolve) => releases.push(() => resolve(json({}, 404)))) : undefined;
-    press("Move to top: Лампочки для кухни");
+    drag("Лампочки для кухни", 1);
     press("Remove: Продукты на неделю");
     await vi.waitFor(() => expect(releases).toHaveLength(1));
     clickLink(root, "Zenkit key");
@@ -661,7 +674,7 @@ describe("приоритеты", () => {
 
     test("результат сохранения, пришедший во время жеста, показан после него", async () => {
       await openScreen();
-      press("Move to top: Лампочки для кухни");
+      drag("Лампочки для кухни", 1);
       layOut();
       pointer("pointerdown", handleOf(START[0]!), 60);
       pointer("pointermove", document, 100);
@@ -739,7 +752,7 @@ describe("изменения, сделанные в Zenkit", () => {
   test("место между прежними соседями остаётся и после перемещений, сделанных, пока задача закрыта", async () => {
     close("t-food");
     await refresh();
-    press(`Move up: ${LAMP}`);
+    drag(LAMP, 2);
     await shows("Order saved");
     expect(queue()).toEqual([TILE, LAMP, CONTRACT]);
     reopen("t-food");
@@ -758,7 +771,7 @@ describe("изменения, сделанные в Zenkit", () => {
     await refresh();
     expect(queue()).toEqual(START);
     expect(listOf(FOOD)).toBe("Ремонт");
-    press(`Move to top: ${FOOD}`);
+    drag(FOOD, 1);
     await shows("Order saved");
     expect(queue()).toEqual([FOOD, TILE, CONTRACT, LAMP]);
   });
@@ -781,7 +794,7 @@ describe("изменения, сделанные в Zenkit", () => {
     zenkit.entries.push({ ...entry("t-food"), id: 901, shortId: "t-food-copy", displayString: "Копия" });
     await refresh();
     expect(queue()).toEqual([TILE, FOOD, "Копия", CONTRACT, LAMP]);
-    press("Move up: Копия");
+    drag("Копия", 2);
     await shows("Order saved");
     expect(queue()).toEqual([TILE, "Копия", FOOD, CONTRACT, LAMP]);
     press("Remove: Копия");
@@ -820,35 +833,35 @@ describe("изменения, сделанные в Zenkit", () => {
 
   test("перемещение в портале не меняет порядок в списке", async () => {
     const before = zenkit.entries.map(({ shortId, sortOrder }) => [shortId, sortOrder]);
-    press(`Move to top: ${LAMP}`);
+    drag(LAMP, 1);
     await shows("Order saved");
     expect(zenkit.entries.map(({ shortId, sortOrder }) => [shortId, sortOrder])).toEqual(before);
   });
 
   describe("два портала", () => {
     let other: HTMLElement;
-    const pressOther = (label: string) => other.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!.click();
     const otherSaved = () => vi.waitFor(() => expect(other.textContent).toContain("Order saved"));
 
     beforeEach(async () => {
       other = document.createElement("main");
+      document.body.append(other);
       startApp({ root: other, clock: () => now, fetch: zenkit.fetch });
       await vi.waitFor(() => expect(other.querySelectorAll(".queue-row")).toHaveLength(4));
     });
 
     test("переместили разные задачи: сохранены оба перемещения", async () => {
-      press(`Move to top: ${LAMP}`);
+      drag(LAMP, 1);
       await shows("Order saved");
-      pressOther(`Move to bottom: ${TILE}`);
+      dragTask(other, TILE, 4);
       await otherSaved();
       await refresh();
       expect(queue()).toEqual([LAMP, FOOD, CONTRACT, TILE]);
     });
 
     test("переместили одну и ту же: действует последнее", async () => {
-      press(`Move to top: ${CONTRACT}`);
+      drag(CONTRACT, 1);
       await shows("Order saved");
-      pressOther(`Move to bottom: ${CONTRACT}`);
+      dragTask(other, CONTRACT, 4);
       await otherSaved();
       await refresh();
       expect(queue()).toEqual([TILE, FOOD, LAMP, CONTRACT]);
@@ -891,12 +904,12 @@ describe("возврат на экран приоритетов", () => {
 
   test("с другой вкладки портала", async () => {
     await openScreen();
-    clickLink(root, "Closed tasks");
+    clickLink(root, "Completed tasks");
     await showsReport("Friday, 25 December 2026");
     requests.length = 0;
     clickLink(root, "Priorities");
     expect(loads()).toBe(0);
-    clickLink(root, "Closed tasks");
+    clickLink(root, "Completed tasks");
     now += MINUTES_5 + 1;
     returnToScreen();
     expect(loads()).toBe(0);
@@ -910,7 +923,7 @@ describe("возврат на экран приоритетов", () => {
     let release: (() => void) | undefined;
     override = (_path, method) =>
       isWrite(method) ? new Promise((resolve) => (release = () => resolve(json({}, 403)))) : undefined;
-    press("Move to top: Лампочки для кухни");
+    drag("Лампочки для кухни", 1);
     await vi.waitFor(() => expect(release).toBeDefined());
     now += MINUTES_5 + 1;
     expect(isDisabled(root, "Refresh")).toBe(true);
@@ -924,7 +937,7 @@ describe("возврат на экран приоритетов", () => {
   test("сообщение о сбое сохранения остаётся, «Refresh» его убирает", async () => {
     await openScreen();
     override = (_path, method) => (isWrite(method) ? json({}, 403) : undefined);
-    press("Move to top: Лампочки для кухни");
+    drag("Лампочки для кухни", 1);
     await shows("Zenkit does not allow changes");
     now += MINUTES_5 + 1;
     returnToScreen();
@@ -944,7 +957,7 @@ describe("возврат на экран приоритетов", () => {
     expect(queue()).toEqual(START);
     expect(root.textContent).toContain("Data as of 20:00");
     override = () => undefined;
-    press("Move to top: Лампочки для кухни");
+    drag("Лампочки для кухни", 1);
     await shows("Order saved");
     clickButton(root, "Retry");
     await waitUntilLoaded();
@@ -961,7 +974,7 @@ describe("наступил следующий день", () => {
     returnToScreen();
     await showsReport("Saturday, 26 December 2026");
     expect(root.querySelector("input")!.max).toBe("2026-12-26");
-    expect(root.textContent).toContain("No closed tasks on this day");
+    expect(root.textContent).toContain("No completed tasks on this day");
   });
 
   test("отчёт с датой в адресе остаётся, а ограничение поля сдвигается", async () => {

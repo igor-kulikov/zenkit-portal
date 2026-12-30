@@ -26,8 +26,8 @@ test("заголовок, пояснение и ссылка видны в лю�
   ];
   for (const state of states) {
     const view = show(state);
-    expect(view.querySelector("h1")?.textContent).toBe("Closed items without a date");
-    expect(view.textContent).toContain("Zenkit does not store when they were closed");
+    expect(view.querySelector("h1")?.textContent).toBe("Completed items without a date");
+    expect(view.textContent).toContain("Zenkit does not store when they were completed");
     clickLink(view, "Back to report");
     expect(navigate).toHaveBeenLastCalledWith({ view: "report", date: null });
   }

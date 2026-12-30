@@ -2,10 +2,7 @@ const SVG = "http://www.w3.org/2000/svg";
 
 /** Контуры на поле 24 × 24. */
 const paths = {
-  top: "M5 4h14M12 20V8m-5 5 5-5 5 5",
-  up: "M12 19V5m-6 6 6-6 6 6",
-  down: "M12 5v14m-6-6 6 6 6-6",
-  bottom: "M5 20h14M12 4v12m-5-5 5 5 5-5",
+  expand: "M9 6l6 6-6 6",
   remove: "M6 6l12 12M18 6 6 18",
   handle: "M5 8h14M5 12h14M5 16h14",
 } as const;

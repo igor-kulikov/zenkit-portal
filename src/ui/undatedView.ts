@@ -22,8 +22,8 @@ export function undatedView({ state, navigate, onRetry }: UndatedViewOptions): H
   return el(
     "section",
     { className: "screen" },
-    el("h1", {}, "Closed items without a date"),
-    el("p", { className: "note" }, "Zenkit does not store when they were closed"),
+    el("h1", {}, "Completed items without a date"),
+    el("p", { className: "note" }, "Zenkit does not store when they were completed"),
     el("nav", { className: "links" }, screenLink("Back to report", { view: "report", date: null }, navigate)),
     ...content(state, onRetry),
   );

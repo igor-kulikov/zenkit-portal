@@ -8,7 +8,6 @@ import type { Navigate } from "./dom";
 import { createDrag } from "./drag";
 import { errorText, saveErrorText } from "./errorText";
 import { icon } from "./icons";
-import type { IconName } from "./icons";
 import { tasksText } from "./plurals";
 
 export interface PrioritiesViewOptions {
@@ -35,7 +34,7 @@ const savingTexts: Readonly<Record<PriorityState["saving"], string>> = {
   saved: "Order saved",
 };
 
-/** Экран создаётся один раз и обновляется через `render`: строки сохраняют фокус и введённый номер. */
+/** Экран создаётся один раз и обновляется через `render`: строки сохраняют фокус. */
 export function createPrioritiesView(options: PrioritiesViewOptions): PrioritiesView {
   const { navigate, onMove, onRefresh, onDismiss } = options;
 
@@ -44,12 +43,8 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
   let lists: ReadonlyMap<number, TodoList> = new Map();
   let disabled = false;
   let deferred: PriorityState | null = null;
-  /** Браузер может сообщить о потере фокуса, когда портал сам переставляет строку. */
-  let rendering = false;
-  /** Идёт событие `mousedown`: сразу после него фокус уйдёт с поля номера. */
-  let pressing = false;
-  /** Введённый номер, который подействует после отпускания кнопки мыши. */
-  let postponed: (() => void) | null = null;
+  /** Задачи с раскрытыми подзадачами. Общие для очереди и дерева: задача остаётся раскрытой после перемещения. */
+  const expanded = new Set<string>();
 
   const title = el("h1", {}, "Task priorities");
   const time = el("span");
@@ -69,7 +64,7 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
   const queueHint = el(
     "p",
     { className: "note" },
-    "The queue is empty. Drag your most important task here or click “Add to queue” next to it",
+    "The queue is empty. Drag your most important task here",
   );
   const queueColumn = el("section", { className: "column queue-column" }, queueTitle, queueContent);
   const treeTitle = el("h2");
@@ -92,40 +87,6 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
     screenLink("Zenkit key", { view: "settings" }, navigate),
   );
   const element = el("section", { className: "screen priorities" });
-
-  element.addEventListener(
-    "mousedown",
-    () => {
-      pressing = true;
-      setTimeout(() => (pressing = false));
-    },
-    true,
-  );
-  element.addEventListener("click", applyPostponed, true);
-
-  /**
-   * Откладывает действие до щелчка. Иначе строки сдвинулись бы, пока кнопка мыши нажата, и щелчок не попал бы
-   * туда, куда целился пользователь.
-   */
-  function postpone(action: () => void): void {
-    postponed = action;
-    document.addEventListener("mouseup", afterRelease, { once: true });
-    // Если начать тянуть ссылку, `mouseup` не придёт.
-    document.addEventListener("dragstart", applyPostponed, { once: true });
-  }
-
-  /** Щелчок приходит сразу после `mouseup` и должен успеть раньше. */
-  function afterRelease(): void {
-    setTimeout(applyPostponed);
-  }
-
-  function applyPostponed(): void {
-    const action = postponed;
-    postponed = null;
-    document.removeEventListener("mouseup", afterRelease);
-    document.removeEventListener("dragstart", applyPostponed);
-    action?.();
-  }
 
   const drag = createDrag({
     area: queueColumn,
@@ -152,135 +113,72 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
   const failureMessage = memo((failure: SaveFailure) => failureBox(failure, onDismiss));
 
   const queueRows = createPool(() => createQueueRow());
-  const treeRows = createPool(() => createTreeRow());
+  const treeRows = createPool(() => createTaskRow("task-row"));
   // Эти строки не удаляются: по ним портал помнит, что раскрыто.
   const folderRows = createPool(() => createBranch(true));
   const listRows = createPool(() => createBranch(false));
 
-  function createQueueRow() {
+  /** Общая часть строк очереди и дерева: ручка, название и невыполненные подзадачи. */
+  function createTaskRow(className: string, ...controls: readonly HTMLButtonElement[]) {
     let task: OpenTask;
-    let index = 0;
-
-    const others = () => queue.filter(({ shortId }) => shortId !== task.shortId);
-    /** Ставит задачу на место с номером `target`, считая с нуля. */
-    const placeAt = (target: number) =>
-      onMove({ kind: "place", task: task.shortId, after: others()[target - 1]?.shortId ?? null });
-    const action = (name: IconName, text: string, onClick: () => void) => {
-      const control = button("", () => {
-        // Safari сам не ставит фокус на нажатую кнопку.
-        control.focus({ preventScroll: true });
-        onClick();
-      });
-      control.append(icon(name));
-      control.title = text;
-      return { control, text };
-    };
-    const top = action("top", "Move to top", () => placeAt(0));
-    const up = action("up", "Move up", () => placeAt(index - 1));
-    const down = action("down", "Move down", () => placeAt(index + 1));
-    const bottom = action("bottom", "Move to bottom", () => placeAt(queue.length - 1));
-    const remove = action("remove", "Remove", () => onMove({ kind: "remove", task: task.shortId }));
-    const actions = [top, up, down, bottom, remove];
-
-    const number = el("input", { type: "text", inputMode: "numeric", autocomplete: "off", className: "place" });
-    let shownNumber = "";
-    const showNumber = () => {
-      shownNumber = String(index + 1);
-      number.value = shownNumber;
-    };
-    const commit = () => {
-      if (rendering) {
-        return;
-      }
-      const typed = number.value.trim();
-      const place = /^\d+$/.test(typed) ? Number(typed) : 0;
-      showNumber();
-      const apply = () => {
-        const target = Math.min(place, queue.length);
-        if (target >= 1 && target !== index + 1 && !disabled) {
-          placeAt(target - 1);
-        }
-      };
-      if (pressing) {
-        postpone(apply);
-      } else {
-        apply();
-      }
-    };
-    number.addEventListener("keydown", (event) => {
-      if (event.key === "Enter") {
-        commit();
-      }
-    });
-    number.addEventListener("blur", commit);
-    number.addEventListener("pointerdown", () => (number.inputMode = "numeric"));
-
     const handle = dragHandle();
     const text = el("div", { className: "task-text" });
-    const row = el(
-      "li",
-      { className: "task-row queue-row" },
-      handle,
-      number,
-      text,
-      el("div", { className: "task-actions" }, ...actions.map(({ control }) => control)),
-    );
+    const actions = el("div", { className: "task-actions" });
+    const count = el("span");
+    const subtasks = el("ul", { className: "task-subtasks" });
+    const toggle = button("", () => {
+      if (!expanded.delete(task.shortId)) {
+        expanded.add(task.shortId);
+      }
+      showSubtasks();
+    });
+    toggle.className = "subtasks-toggle";
+    toggle.title = "Subtasks";
+    toggle.append(icon("expand"), count);
+    const row = el("li", { className }, handle, text, actions);
     drag.attach(handle, () => (disabled ? null : { shortId: task.shortId, title: task.title, element: row }));
+
+    function showSubtasks(): void {
+      const hasSubtasks = task.subtasks.length > 0;
+      const isOpen = hasSubtasks && expanded.has(task.shortId);
+      toggle.ariaExpanded = String(isOpen);
+      syncChildren(actions, hasSubtasks ? [toggle, ...controls] : controls);
+      syncChildren(row, isOpen ? [handle, text, actions, subtasks] : [handle, text, actions]);
+    }
 
     return {
       element: row,
-      /** Экранная клавиатура появится, только когда пользователь сам нажмёт на поле. */
-      focusNumber() {
-        number.inputMode = "none";
-        number.focus({ preventScroll: true });
-      },
-      /** Убирает недописанный номер, если поле потеряло фокус при обновлении экрана. */
-      forgetTyped() {
-        if (number !== document.activeElement && number.value !== shownNumber) {
-          showNumber();
-        }
-      },
-      update(next: OpenTask, position: number) {
+      update(next: OpenTask, ...details: HTMLElement[]) {
         task = next;
-        index = position;
-        const isTyping = number === document.activeElement && number.value !== shownNumber;
-        if (!isTyping) {
-          showNumber();
-        }
-        const isFirst = index === 0;
-        const isLast = index === queue.length - 1;
-        number.disabled = disabled;
-        number.ariaLabel = `Position in queue: ${task.title}`;
-        for (const { control, text: name } of actions) {
-          control.ariaLabel = `${name}: ${task.title}`;
-        }
-        top.control.disabled = up.control.disabled = disabled || isFirst;
-        down.control.disabled = bottom.control.disabled = disabled || isLast;
-        remove.control.disabled = disabled;
         handle.classList.toggle("disabled", disabled);
-        const list = lists.get(task.listId);
-        updateLink(text, task, list, el("span", { className: "list-name" }, list?.name ?? ""));
+        updateLink(text, task, lists.get(task.listId), ...details);
+        count.textContent = String(task.subtasks.length);
+        toggle.ariaLabel = `Subtasks (${task.subtasks.length}): ${task.title}`;
+        subtasks.replaceChildren(...task.subtasks.map((subtask) => el("li", {}, subtask)));
+        showSubtasks();
       },
     };
   }
 
-  function createTreeRow() {
+  function createQueueRow() {
     let task: OpenTask;
-    const add = button("Add to queue", () =>
-      onMove({ kind: "place", task: task.shortId, after: queue.at(-1)?.shortId ?? null }),
-    );
-    const handle = dragHandle();
-    const text = el("div", { className: "task-text" });
-    const row = el("li", { className: "task-row" }, handle, text, add);
-    drag.attach(handle, () => (disabled ? null : { shortId: task.shortId, title: task.title, element: row }));
+    const remove = button("", () => {
+      // Safari сам не ставит фокус на нажатую кнопку.
+      remove.focus({ preventScroll: true });
+      onMove({ kind: "remove", task: task.shortId });
+    });
+    remove.className = "remove";
+    remove.title = "Remove";
+    remove.append(icon("remove"));
+    const row = createTaskRow("task-row queue-row", remove);
     return {
-      element: row,
+      element: row.element,
+      focus: () => remove.focus({ preventScroll: true }),
       update(next: OpenTask) {
         task = next;
-        add.disabled = disabled;
-        add.ariaLabel = `Add to queue: ${task.title}`;
-        handle.classList.toggle("disabled", disabled);
-        updateLink(text, task, lists.get(task.listId));
+        remove.disabled = disabled;
+        remove.ariaLabel = `Remove: ${task.title}`;
+        row.update(task, el("span", { className: "list-name" }, lists.get(task.listId)?.name ?? ""));
       },
     };
   }
@@ -312,9 +210,9 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
   }
 
   function renderQueue(): void {
-    const rows = queue.map((task, index) => {
+    const rows = queue.map((task) => {
       const row = queueRows.take(task.shortId);
-      row.update(task, index);
+      row.update(task);
       return row.element;
     });
     queueRows.sweep();
@@ -344,8 +242,8 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
   }
 
   /**
-   * Возвращает фокус, который потерялся при обновлении: строку переставили, кнопка отключилась или задача ушла из
-   * очереди. `before` — прежняя очередь.
+   * Возвращает фокус, который потерялся при обновлении: строку переставили или задача ушла из очереди.
+   * `before` — прежняя очередь.
    */
   function restoreFocus(focused: HTMLElement, before: readonly OpenTask[], index: number): void {
     const isEnabled = !(focused as HTMLButtonElement).disabled;
@@ -363,7 +261,7 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
     if (next === undefined) {
       queueTitle.focus({ preventScroll: true });
     } else {
-      queueRows.take(next.shortId).focusNumber();
+      queueRows.take(next.shortId).focus();
     }
   }
 
@@ -373,7 +271,6 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
       return;
     }
     deferred = null;
-    rendering = true;
     const before = queue;
     const focused = element.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null;
     const focusedIndex =
@@ -404,8 +301,6 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
     if (focused !== null) {
       restoreFocus(focused, before, focusedIndex);
     }
-    queue.forEach(({ shortId }) => queueRows.take(shortId).forgetTyped());
-    rendering = false;
   }
 
   return { element, render };
@@ -416,7 +311,7 @@ const titleWithCount = (text: string, count: number): Node[] => [
   el("span", { className: "count" }, tasksText(count)),
 ];
 
-/** Те же действия доступны кнопками, поэтому программам чтения с экрана ручка не нужна. */
+/** Ручка действует только от указателя, поэтому программам чтения с экрана она не нужна. */
 const dragHandle = (): HTMLElement => {
   const handle = el("span", { className: "handle", ariaHidden: "true" });
   handle.append(icon("handle"));

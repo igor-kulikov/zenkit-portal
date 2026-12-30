@@ -207,26 +207,33 @@ describe("parsePriorityTasks", () => {
     const byList = groupByList([...entries, ...entriesWithPriority]);
     expect(parsePriorityTasks(byList.get(LISTS.shopping), shopping)).toEqual({
       open: [
-        { shortId: "t-food", listId: 10, title: "Продукты на неделю", sortOrder: -3, priority: 2000 },
-        { shortId: "t-coffee", listId: 10, title: "Купить кофе в зёрнах", sortOrder: -4, priority: null },
-        { shortId: "t-lamp", listId: 10, title: "Лампочки для кухни", sortOrder: -0.5, priority: 4000 },
+        { shortId: "t-food", listId: 10, title: "Продукты на неделю", sortOrder: -3, priority: 2000, subtasks: ["Сыр"] },
+        { shortId: "t-coffee", listId: 10, title: "Купить кофе в зёрнах", sortOrder: -4, priority: null, subtasks: [] },
+        { shortId: "t-lamp", listId: 10, title: "Лампочки для кухни", sortOrder: -0.5, priority: 4000, subtasks: [] },
       ],
       closed: [{ shortId: "t-gift", listId: 10, priority: 1500 }],
       stale: false,
       newStages: new Set(),
     });
     expect(parsePriorityTasks(byList.get(LISTS.project), project).open).toEqual([
-      { shortId: "t-report", listId: 20, title: "Подготовить презентацию", sortOrder: 1, priority: null },
-      { shortId: "t-slides", listId: 20, title: "Отрепетировать доклад", sortOrder: -1, priority: null },
+      { shortId: "t-report", listId: 20, title: "Подготовить презентацию", sortOrder: 1, priority: null, subtasks: [] },
+      { shortId: "t-slides", listId: 20, title: "Отрепетировать доклад", sortOrder: -1, priority: null, subtasks: [] },
     ]);
   });
 
-  test("подзадач в результате нет", () => {
-    expect(JSON.stringify(parse(food))).not.toContain("Хлеб");
+  test("подзадачи — только невыполненные, из всех чек-листов по порядку", () => {
+    const item = (text: string, checked: boolean) => ({ text, checked });
+    const checklists = [
+      { uuid: "1", items: [item("б", false), item("а", true)] },
+      { uuid: "2", items: [] },
+      { uuid: "3", items: [item("а", false), item("б", false)] },
+    ];
+    expect(parse({ ...food, checklists }).open[0]!.subtasks).toEqual(["б", "а", "б"]);
   });
 
-  test("чек-листы не нужны", () => {
-    expect(parse(without(food, "checklists")).open).toHaveLength(1);
+  test("без чек-листов задача разобрана", () => {
+    expect(parse(without(food, "checklists")).open).toMatchObject([{ shortId: "t-food", subtasks: [] }]);
+    expect(parse({ ...food, checklists: null }).open).toMatchObject([{ shortId: "t-food", subtasks: [] }]);
   });
 
   test.each<[string, object]>([

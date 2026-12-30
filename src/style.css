@@ -316,8 +316,8 @@ a.title:hover {
 }
 
 .task-text {
-  /* Если названию не хватает места, кнопка переходит на следующую строку. */
-  flex: 1 1 9rem;
+  /* Если названию не хватает места, кнопки переходят на следующую строку. */
+  flex: 1 1 7rem;
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -364,45 +364,46 @@ a.title:hover {
   stroke-width: 2;
 }
 
-.place {
-  width: 3.25rem;
-  padding: 0 0.25rem;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-
 .task-actions {
   display: flex;
   gap: 0.25rem;
+  margin-left: auto;
 }
 
 .task-actions button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 2.75rem;
+  min-width: 2.75rem;
   padding: 0;
 }
 
-.task-row > button {
-  margin-left: auto;
+.task-actions .subtasks-toggle {
+  gap: 0.25rem;
+  border-color: transparent;
+  padding: 0 0.5rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
-/* Узкая колонка: ручка и название в первой строке, номер и кнопки во второй. */
-@container (max-width: 32rem) {
-  .queue-row .task-text {
-    order: 1;
-    flex-basis: calc(100% - 3.25rem);
-  }
+.subtasks-toggle .icon {
+  width: 1rem;
+  height: 1rem;
+}
 
-  .queue-row .place {
-    order: 2;
-  }
+.subtasks-toggle[aria-expanded="true"] .icon {
+  transform: rotate(90deg);
+}
 
-  .queue-row .task-actions {
-    order: 3;
-    margin-left: auto;
-  }
+/* Подзадачи начинаются там же, где название задачи: после ручки. */
+.task-row .task-subtasks {
+  flex-basis: 100%;
+  padding: 0 0 0.35rem 4.25rem;
+  list-style: disc;
+}
+
+.task-subtasks li {
+  padding: 0.15rem 0;
 }
 
 .tree-actions {
