@@ -194,10 +194,14 @@ describe("состояния", () => {
     expect(text()).toContain("Loading data from Zenkit…");
     expect(text()).toContain("Data as of 09:05");
     expect(queueLines()).toHaveLength(4);
-    const controls = view.element.querySelectorAll<HTMLButtonElement | HTMLInputElement>(".column button, .column input");
+    const controls = view.element.querySelectorAll<HTMLButtonElement | HTMLInputElement>(".task-row button, .task-row input");
+    expect(controls.length).toBeGreaterThan(0);
     expect([...controls].every(({ disabled }) => disabled)).toBe(true);
     expect(view.element.querySelectorAll(".handle:not(.disabled)")).toHaveLength(0);
     expect(isDisabled(view.element, "Refresh")).toBe(true);
+    // Вид дерева можно менять и во время загрузки.
+    expect(isDisabled(view.element, "Collapse All")).toBe(false);
+    expect(isDisabled(view.element, "Expand All")).toBe(false);
     view.render(state());
     expect(view.element.querySelectorAll(".handle.disabled")).toHaveLength(0);
     expect(isDisabled(view.element, "Refresh")).toBe(false);
@@ -491,6 +495,37 @@ describe("дерево", () => {
     view.render(state([...QUEUE, ...WAITING], []));
     view.render(state());
     expect(treeLines()).toEqual(lines);
+  });
+
+  test("«Collapse All» и «Expand All» действуют на все папки и списки, и это остаётся после обновления", () => {
+    view.render(state());
+    clickButton(view.element, "Expand All");
+    const expanded = [
+      "Дом 3",
+      "  Дача 2",
+      "    Огород 2",
+      "      - Задача y",
+      "      - Задача z",
+      "  Покупки 1",
+      "    - Позвонить",
+      "  Ремонт 0 (приглушено)",
+    ];
+    expect(treeLines()).toEqual(expanded);
+    view.render(state());
+    expect(treeLines()).toEqual(expanded);
+
+    clickButton(view.element, "Collapse All");
+    expect(treeLines()).toEqual(["Дом 3"]);
+    view.render(state());
+    toggle("Дом");
+    // Вложенные папки и списки тоже свёрнуты.
+    expect(treeLines()).toEqual(["Дом 3", "  Дача 2", "  Покупки 1", "  Ремонт 0 (приглушено)"]);
+  });
+
+  test("без дерева кнопок «Collapse All» и «Expand All» нет", () => {
+    view.render(state(QUEUE, []));
+    expect(hasButton(view.element, "Collapse All")).toBe(false);
+    expect(hasButton(view.element, "Expand All")).toBe(false);
   });
 
   test("пустой список не раскрывается", () => {

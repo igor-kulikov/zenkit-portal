@@ -222,6 +222,14 @@ describe("folderOrder", () => {
     expect(fetch.mock.calls[0]![0]).toBe("https://base.zenkit.com/api/v1/users/me");
   });
 
+  test("запрашивает настройки To Do: без заголовка Zenkit прислал бы порядок папок из Base", async () => {
+    const { http, fetch } = setup(status(503), json({ settings: { sortedWorkspaceIds: [1] } }));
+    await http.folderOrder();
+    const sent = fetch.mock.calls.map(([, init]) => new Headers(init?.headers));
+    expect(sent.map((headers) => headers.get("Zenkit-App-Type"))).toEqual(["todos", "todos"]);
+    expect(sent.map((headers) => headers.get("Zenkit-API-Key"))).toEqual([KEY, KEY]);
+  });
+
   test.each<[string, Response]>([
     ["настроек нет", json({ apiKey: KEY })],
     ["порядка нет", json({ settings: {} })],

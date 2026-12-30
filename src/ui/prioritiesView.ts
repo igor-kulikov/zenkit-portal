@@ -76,6 +76,12 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
   const treeContent = el("div");
   const treeList = el("ul", { className: "tree" });
   const treeEmpty = el("p", { className: "note" }, "All open tasks are already in the queue");
+  const treeActions = el(
+    "div",
+    { className: "tree-actions" },
+    button("Collapse All", () => setAllOpen(false)),
+    button("Expand All", () => setAllOpen(true)),
+  );
   const treeColumn = el("section", { className: "column tree-column" }, treeTitle, treeContent);
   const columns = el("div", { className: "columns" }, queueColumn, treeColumn);
   const empty = el("p", { className: "empty" });
@@ -279,6 +285,12 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
     };
   }
 
+  function setAllOpen(open: boolean): void {
+    for (const row of [...folderRows.all(), ...listRows.all()]) {
+      row.setOpen(open);
+    }
+  }
+
   function folderElement({ id, name, count, folders, lists: nested }: FolderNode): HTMLElement {
     const row = folderRows.take(id);
     row.update(name, count, [...folders.map(folderElement), ...nested.map(listElement)]);
@@ -316,7 +328,7 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
     treeRows.sweep();
     treeTitle.replaceChildren(...titleWithCount("No priority", waiting.length));
     syncChildren(treeList, nodes);
-    syncChildren(treeContent, [waiting.length === 0 ? treeEmpty : treeList]);
+    syncChildren(treeContent, waiting.length === 0 ? [treeEmpty] : [treeActions, treeList]);
   }
 
   /** Очередь и дерево или одно сообщение вместо них. */
@@ -431,6 +443,9 @@ function createBranch(open: boolean) {
   const element = el("li");
   return {
     element,
+    setOpen(value: boolean) {
+      details.open = value;
+    },
     update(text: string, total: number, items: readonly HTMLElement[]) {
       const line = items.length > 0 ? summary : plain;
       name.textContent = text;
@@ -496,6 +511,8 @@ function createPool<Key, Row>(create: () => Row) {
       used.set(key, row);
       return row;
     },
+    /** Все строки, взятые с прошлого вызова `sweep`. */
+    all: (): Iterable<Row> => used.values(),
     /** Забывает строки, которые не понадобились с прошлого вызова. */
     sweep(): void {
       rows = used;

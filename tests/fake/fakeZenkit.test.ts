@@ -53,8 +53,11 @@ test("созданное поле есть в полях списка и у ка
   expect(await taskOf(fetch, LISTS.project, "t-report")).toHaveProperty(`${NEW_FIELD}_number`, null);
 });
 
-test("порядок папок приходит вместе с проверкой ключа", async () => {
-  expect((await send(fakeZenkit(), "GET", "/users/me")).body).toEqual({ settings: { sortedWorkspaceIds: [2, 1] } });
+test("порядок папок приходит вместе с проверкой ключа: с заголовком — из To Do, без него — из Base", async () => {
+  const fetch = fakeZenkit();
+  const todo = await fetch(`${BASE}/users/me`, { headers: { "Zenkit-App-Type": "todos" } });
+  expect(await todo.json()).toEqual({ settings: { sortedWorkspaceIds: [2, 1] } });
+  expect((await send(fetch, "GET", "/users/me")).body).toEqual({ settings: { sortedWorkspaceIds: [1, 2] } });
 });
 
 test("override получает адрес и метод запроса", async () => {

@@ -1,4 +1,3 @@
-import { compareNames } from "../report/listOrder";
 import type { OpenTask, PrioritySnapshot, TodoFolder, TodoList } from "./model";
 
 export interface ListNode {
@@ -56,7 +55,7 @@ export function buildTree({ folders, folderOrder, tasks }: TreeData): FolderNode
   };
   const byTopOrder = (a: TodoFolder, b: TodoFolder) =>
     // Разность двух бесконечностей — не число.
-    (place(a) === place(b) ? 0 : place(a) - place(b)) || compareNames(a.name, b.name) || a.id - b.id;
+    (place(a) === place(b) ? 0 : place(a) - place(b)) || compareLikeZenkit(a.name, b.name) || a.id - b.id;
 
   const ordered = folders.toSorted(byTopOrder);
   const top = ordered.filter((folder) => !hasParent(folder));
@@ -68,6 +67,12 @@ export function buildTree({ folders, folderOrder, tasks }: TreeData): FolderNode
     }
   }
   return ordered.map((folder) => nodes.get(folder.id) ?? null).filter((node) => node !== null);
+}
+
+/** Как в Zenkit To Do: без учёта регистра, по кодам символов, поэтому латиница идёт раньше кириллицы. */
+function compareLikeZenkit(a: string, b: string): number {
+  const [left, right] = [a.toLowerCase(), b.toLowerCase()];
+  return left === right ? 0 : left < right ? -1 : 1;
 }
 
 const hasLists = (node: FolderNode): boolean => node.lists.length > 0 || node.folders.some(hasLists);

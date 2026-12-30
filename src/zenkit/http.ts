@@ -6,6 +6,8 @@ import type { Priority, Scheduler } from "./scheduler";
 
 const BASE_URL = "https://base.zenkit.com/api/v1";
 const KEY_CHECK_PATH = "/users/me";
+/** У каждого приложения Zenkit свои настройки. Без этого заголовка придут настройки Base, а не To Do. */
+const TODO_SETTINGS: Readonly<Record<string, string>> = { "Zenkit-App-Type": "todos" };
 const TIMEOUT_MS = 30_000;
 const RETRY_DELAYS_MS = [1_000, 3_000];
 
@@ -93,7 +95,7 @@ export interface Http {
   checkKey(): Promise<void>;
   /**
    * Проверяет ключ, как `checkKey()`, и возвращает `id` папок верхнего уровня в личном порядке пользователя
-   * или `null`, если порядок не задан. Остальное содержимое ответа наружу не попадает.
+   * из Zenkit To Do или `null`, если порядок не задан. Остальное содержимое ответа наружу не попадает.
    */
   folderOrder(): Promise<number[] | null>;
 }
@@ -110,13 +112,14 @@ export function createHttp(options: HttpOptions): Http {
     path: string,
     body: unknown,
     read: (response: Response) => Promise<T>,
+    extraHeaders: Readonly<Record<string, string>>,
   ): Promise<{ status: number | null; value?: T }> {
     const controller = new AbortController();
     const abort = () => controller.abort();
     const timer = setTimeout(abort, TIMEOUT_MS);
     signal?.addEventListener("abort", abort);
     try {
-      const headers: Record<string, string> = { "Zenkit-API-Key": apiKey };
+      const headers: Record<string, string> = { ...extraHeaders, "Zenkit-API-Key": apiKey };
       if (body !== undefined) {
         headers["Content-Type"] = "application/json";
       }
@@ -156,10 +159,11 @@ export function createHttp(options: HttpOptions): Http {
     path: string,
     body: unknown,
     read: (response: Response) => Promise<T>,
+    extraHeaders: Readonly<Record<string, string>> = {},
   ): Promise<T> {
     for (let tries = 0; ; tries++) {
       const { status, value } = await scheduler.run(
-        () => attempt(method, path, body, read),
+        () => attempt(method, path, body, read, extraHeaders),
         priority,
         signal,
       );
@@ -192,12 +196,15 @@ export function createHttp(options: HttpOptions): Http {
     }
   }
 
-  async function sendKeyCheck<T>(read: (response: Response) => Promise<T>): Promise<T> {
+  async function sendKeyCheck<T>(
+    read: (response: Response) => Promise<T>,
+    extraHeaders?: Readonly<Record<string, string>>,
+  ): Promise<T> {
     // Такую строку браузер не примет как заголовок, и сбой выглядел бы как недоступность Zenkit.
     if (!/^[\x20-\x7e]+$/.test(apiKey)) {
       throw new ZenkitError("key-rejected", "В ключе есть недопустимые символы");
     }
-    return send(KEY_CHECK, KEY_CHECK_PATH, undefined, read);
+    return send(KEY_CHECK, KEY_CHECK_PATH, undefined, read, extraHeaders);
   }
 
   return {
@@ -205,7 +212,7 @@ export function createHttp(options: HttpOptions): Http {
     post: (path, body) => sendAllowed("POST", path, body),
     put: (path, body) => sendAllowed("PUT", path, body),
     checkKey: () => sendKeyCheck(async (response) => discardBody(response)),
-    folderOrder: () => sendKeyCheck(async (response) => parseFolderOrder(await response.text())),
+    folderOrder: () => sendKeyCheck(async (response) => parseFolderOrder(await response.text()), TODO_SETTINGS),
   };
 }
 

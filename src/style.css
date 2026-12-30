@@ -405,6 +405,13 @@ a.title:hover {
   }
 }
 
+.tree-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.25rem;
+}
+
 .tree ul,
 .tree {
   list-style: none;

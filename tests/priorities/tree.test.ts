@@ -72,10 +72,15 @@ describe("порядок", () => {
   });
 
   test("без личного порядка — по названию, затем по id; sortOrder не действует", () => {
-    expect(names(null).filter((id) => id !== 5)).toEqual([2, 3, 4, 1]);
-    // Регистр меняет порядок только у одинаковых названий.
-    expect(names(null).indexOf(5)).toBeGreaterThan(0);
-    expect(names(null).indexOf(5)).toBeLessThan(4);
+    expect(names(null)).toEqual([2, 3, 4, 5, 1]);
+  });
+
+  test("без личного порядка латиница идёт раньше кириллицы, как в Zenkit To Do", () => {
+    expect(tree([folder(1, "Аренда"), folder(2, "Work"), folder(3, "books")])).toEqual([
+      "# books (0)",
+      "# Work (0)",
+      "# Аренда (0)",
+    ]);
   });
 
   test("задачи в списке — по sortOrder", () => {

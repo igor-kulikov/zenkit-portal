@@ -28,9 +28,11 @@ export interface FakeZenkit {
   /** Поля каждого списка. */
   readonly elements: Map<number, Raw[]>;
   readonly folders: Raw[];
-  /** Личный порядок папок верхнего уровня. */
+  /** Личный порядок папок верхнего уровня в To Do. */
   folderOrder: number[] | null;
 }
+
+const BASE_FOLDER_ORDER = [1, 2];
 
 /** `uuid` поля приоритета, которое есть в списке с самого начала. */
 export const priorityUuid = (listId: number): string => `00000000-0000-4000-8000-0000000000${listId}`;
@@ -105,7 +107,8 @@ export function createFakeZenkit(override: Override = () => undefined): FakeZenk
     const url = new URL(String(input));
     const path = url.pathname.replace("/api/v1", "");
     const method = init?.method ?? "GET";
-    const keyAccepted = new Headers(init?.headers).get("Zenkit-API-Key") !== WRONG_KEY;
+    const headers = new Headers(init?.headers);
+    const keyAccepted = headers.get("Zenkit-API-Key") !== WRONG_KEY;
     const body = <T>() => JSON.parse(String(init?.body)) as T;
 
     const replacement = override(path + url.search, method);
@@ -113,7 +116,9 @@ export function createFakeZenkit(override: Override = () => undefined): FakeZenk
       return replacement;
     }
     if (path === "/users/me") {
-      return keyAccepted ? json({ settings: { sortedWorkspaceIds: zenkit.folderOrder } }) : json({}, 401);
+      // Без заголовка приходят настройки Base, а в них порядок папок другой.
+      const order = headers.get("Zenkit-App-Type") === "todos" ? zenkit.folderOrder : BASE_FOLDER_ORDER;
+      return keyAccepted ? json({ settings: { sortedWorkspaceIds: order } }) : json({}, 401);
     }
     if (path === "/users/me/workspacesWithLists") {
       return json(keyAccepted ? zenkit.folders : []);
