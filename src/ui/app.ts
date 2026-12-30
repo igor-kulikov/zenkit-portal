@@ -227,7 +227,7 @@ export function startApp({ root, fetch, clock }: AppOptions): void {
   async function onSave(input: string): Promise<string | null> {
     const key = input.trim();
     if (key === "") {
-      return "Введите ключ";
+      return "Enter a key";
     }
     const own = screen;
     const candidate = sessionFor(key);

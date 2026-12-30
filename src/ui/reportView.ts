@@ -38,8 +38,8 @@ const MIN_DATE = "2000-01-01";
 const TYPING_PAUSE_MS = 700;
 
 const badDateTexts: Readonly<Record<BadDate, string>> = {
-  future: "Нельзя выбрать будущую дату",
-  invalid: "Дата должна быть в формате ГГГГ-ММ-ДД",
+  future: "A future date cannot be selected",
+  invalid: "The date must be in YYYY-MM-DD format",
 };
 
 /** Экран создаётся один раз и обновляется через `render`, чтобы поле даты не теряло фокус при вводе. */
@@ -75,8 +75,8 @@ export function createReportView({ navigate, onRefresh, onRetry }: ReportViewOpt
     showInField(shownDate);
     navigate({ view: "report", date: date > dateInput.max ? dateInput.max : date });
   };
-  const previousButton = button("Предыдущий день", () => openNeighbour(-1));
-  const nextButton = button("Следующий день", () => openNeighbour(1));
+  const previousButton = button("Previous day", () => openNeighbour(-1));
+  const nextButton = button("Next day", () => openNeighbour(1));
 
   dateInput.addEventListener("keydown", () => (typing = true));
   dateInput.addEventListener("pointerdown", () => (typing = false));
@@ -101,18 +101,18 @@ export function createReportView({ navigate, onRefresh, onRetry }: ReportViewOpt
     el(
       "div",
       { className: "day-picker" },
-      el("label", { htmlFor: dateInput.id }, "День"),
+      el("label", { htmlFor: dateInput.id }, "Day"),
       dateInput,
       previousButton,
       nextButton,
-      button("Сегодня", openToday),
+      button("Today", openToday),
     ),
     content,
     el(
       "nav",
       { className: "links" },
-      screenLink("Элементы без даты закрытия", { view: "undated" }, navigate),
-      screenLink("Ключ Zenkit", { view: "settings" }, navigate),
+      screenLink("Items without a closing date", { view: "undated" }, navigate),
+      screenLink("Zenkit key", { view: "settings" }, navigate),
     ),
   );
 
@@ -125,7 +125,7 @@ export function createReportView({ navigate, onRefresh, onRetry }: ReportViewOpt
       case "loading":
         return [heading, loadingBox()];
       case "error":
-        return [heading, alertBox(el("p", {}, errorText(state.reason)), button("Повторить", onRetry))];
+        return [heading, alertBox(el("p", {}, errorText(state.reason)), button("Retry", onRetry))];
       case "ready":
         return [heading, ...reportContent(state.report, onRefresh)];
     }
@@ -165,24 +165,24 @@ function reportContent(report: DayReport, onRefresh: () => void): Node[] {
   const incomplete = report.failedLists.length > 0;
   const nodes: Node[] = [];
   if (report.lists.length > 0) {
-    const total = `Закрыто: ${tasksText(report.closedTaskCount)} и ${subtasksText(report.closedSubtaskCount)}`;
+    const total = `Closed: ${tasksText(report.closedTaskCount)} and ${subtasksText(report.closedSubtaskCount)}`;
     nodes.push(el("p", { className: "total" }, total));
   }
   nodes.push(
     el(
       "div",
       { className: "data-time" },
-      el("span", {}, `Данные получены в ${timeText(report.loadedAt)}`),
-      button("Обновить", onRefresh),
+      el("span", {}, `Data as of ${timeText(report.loadedAt)}`),
+      button("Refresh", onRefresh),
     ),
   );
   if (incomplete) {
     nodes.push(
-      alertBox(el("p", {}, "Отчёт неполный. Не загружены списки:"), nameList(report.failedLists)),
+      alertBox(el("p", {}, "The report is incomplete. These lists were not loaded:"), nameList(report.failedLists)),
     );
   }
   if (report.lists.length === 0) {
-    const text = incomplete ? "В загруженных списках закрытых задач нет" : "За этот день закрытых задач нет";
+    const text = incomplete ? "No closed tasks in the loaded lists" : "No closed tasks on this day";
     nodes.push(el("p", { className: "empty" }, text));
   }
   nodes.push(...report.lists.map(listSection));
@@ -206,7 +206,7 @@ function taskItem(task: TaskEntry, listShortId: string): HTMLElement {
           "div",
           { className: "item heading-only" },
           title,
-          el("span", { className: "state" }, task.closed ? "закрыта" : "открыта"),
+          el("span", { className: "state" }, task.closed ? "closed" : "open"),
         )
       : closedItem(title, task.closedAt);
   const subtasks = task.subtasks.map(({ text, closedAt }) =>

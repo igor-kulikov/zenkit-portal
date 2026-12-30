@@ -6,7 +6,7 @@ import type { TaskList } from "../report/model";
 import type { Stage } from "../zenkit/parse";
 
 /** По этому названию портал узнаёт поле приоритета и с ним же создаёт новое. */
-export const PRIORITY_FIELD_NAME = "Сквозной приоритет";
+export const PRIORITY_FIELD_NAME = "Cross-list priority";
 
 export interface ListFields {
   readonly stage: Stage;

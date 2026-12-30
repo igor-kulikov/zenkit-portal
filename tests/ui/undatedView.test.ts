@@ -26,23 +26,23 @@ test("заголовок, пояснение и ссылка видны в лю�
   ];
   for (const state of states) {
     const view = show(state);
-    expect(view.querySelector("h1")?.textContent).toBe("Закрытые элементы без даты");
-    expect(view.textContent).toContain("Zenkit не хранит, когда они закрыты");
-    clickLink(view, "Вернуться к отчёту");
+    expect(view.querySelector("h1")?.textContent).toBe("Closed items without a date");
+    expect(view.textContent).toContain("Zenkit does not store when they were closed");
+    clickLink(view, "Back to report");
     expect(navigate).toHaveBeenLastCalledWith({ view: "report", date: null });
   }
 });
 
 test("загрузка предупреждает, что ждать придётся долго", () => {
   const view = show({ status: "loading" });
-  expect(view.textContent).toContain("Загружаем данные из Zenkit…");
-  expect(view.textContent).toContain("Это займёт 1–2 минуты: Zenkit ограничивает число запросов");
+  expect(view.textContent).toContain("Loading data from Zenkit…");
+  expect(view.textContent).toContain("This will take 1–2 minutes: Zenkit limits the number of requests");
 });
 
 test("количество и перечень; задача, у которой без даты только подзадачи, приглушена", () => {
   const items = [item(2, "a", null), item(2, "a", "x"), item(2, "a", "x"), item(1, "b", "y"), item(1, "c", null)];
   const view = show({ status: "ready", items });
-  expect(view.querySelector(".total")?.textContent).toBe("2 задачи и 3 подзадачи");
+  expect(view.querySelector(".total")?.textContent).toBe("2 tasks and 3 subtasks");
   expect(outline(view)).toEqual([
     "# Список 2",
     "Задача a",
@@ -62,24 +62,24 @@ test("количество и перечень; задача, у которой 
 
 test("элементов без даты нет", () => {
   const view = show({ status: "ready", items: [] });
-  expect(view.textContent).toContain("Элементов без даты нет");
+  expect(view.textContent).toContain("No items without a date");
   expect(view.querySelector(".total")).toBeNull();
 });
 
-test("загрузилось не всё: вместо количества — причина, списки и «Повторить»", () => {
+test("загрузилось не всё: вместо количества — причина, списки и «Retry»", () => {
   const view = show({ status: "incomplete", failedLists: ["Дача", "Проект"] });
   const alert = view.querySelector("[role=alert]")!;
-  expect(alert.textContent).toContain("Не удалось загрузить всю историю Zenkit");
+  expect(alert.textContent).toContain("Could not load the full Zenkit history");
   expect([...alert.querySelectorAll("li")].map((node) => node.textContent)).toEqual(["Дача", "Проект"]);
   expect(view.querySelector(".total")).toBeNull();
-  clickButton(view, "Повторить");
+  clickButton(view, "Retry");
   expect(onRetry).toHaveBeenCalled();
 });
 
 test("ошибка всей загрузки", () => {
   const view = show({ status: "error", reason: "unavailable" });
   expect(view.querySelector("[role=alert] p")?.textContent).toBe(
-    "Не удалось получить данные из Zenkit: сервис не отвечает",
+    "Could not get data from Zenkit: the service is not responding",
   );
-  expect(hasButton(view, "Повторить")).toBe(true);
+  expect(hasButton(view, "Retry")).toBe(true);
 });

@@ -11,14 +11,14 @@ export interface Tabs {
 }
 
 export function createTabs(navigate: Navigate): Tabs {
-  const element = el("nav", { className: "tabs", ariaLabel: "Разделы портала" });
+  const element = el("nav", { className: "tabs", ariaLabel: "Portal sections" });
   return {
     element,
     show(active, report) {
       const focused = [...element.children].indexOf(document.activeElement!);
       const links: Record<Tab, HTMLAnchorElement> = {
-        report: screenLink("Закрытые задачи", report, navigate),
-        priorities: screenLink("Приоритизация", { view: "priorities" }, navigate),
+        report: screenLink("Closed tasks", report, navigate),
+        priorities: screenLink("Priorities", { view: "priorities" }, navigate),
       };
       links[active].setAttribute("aria-current", "page");
       element.replaceChildren(links.report, links.priorities);

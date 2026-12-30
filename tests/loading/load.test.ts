@@ -96,7 +96,7 @@ describe("loadAll", () => {
     const done = { ...open, closed: true };
 
     test.each<[string, Task, HistoryEvent[], Task]>([
-      ["закрыта", open, [event(LATER, taskClosed, inList10)], done],
+      ["closed", open, [event(LATER, taskClosed, inList10)], done],
       ["снова открыта", done, [closedBefore, event(LATER, taskReopened, inList10)], open],
       [
         "перенесена",
@@ -244,7 +244,7 @@ describe.each(loaders)("%s: неполные данные", (_name, load) => {
   test("сбой ленты папки без списков — названа папка", async () => {
     const failing = failFor([3], feed);
     const snapshot = await load(setup({ eventsSince: failing, allEvents: failing }));
-    expect(snapshot.failedLists).toEqual(["папка «Старое»"]);
+    expect(snapshot.failedLists).toEqual(["folder “Старое”"]);
   });
 
   test("сбой полей или задач — не загружен один список", async () => {

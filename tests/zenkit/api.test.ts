@@ -229,7 +229,7 @@ describe("экран приоритетов", () => {
     const { http, api } = setup({ "/lists/10/elements": [elementsWithPriority] });
     await expect(api.addPriorityField(10, FIELD)).resolves.toMatchObject({ priority: FIELD });
     expect(http.post.mock.calls).toEqual([
-      ["/lists/10/elements", [{ uuid: FIELD, name: "Сквозной приоритет", elementcategory: 2, elementData: {} }]],
+      ["/lists/10/elements", [{ uuid: FIELD, name: "Cross-list priority", elementcategory: 2, elementData: {} }]],
     ]);
   });
 });

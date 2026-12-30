@@ -37,5 +37,5 @@ export function outline(root: ParentNode): string[] {
 
 export function submitKey(root: ParentNode, key: string): void {
   root.querySelector<HTMLInputElement>("input[type=password]")!.value = key;
-  clickButton(root, "Сохранить");
+  clickButton(root, "Save");
 }

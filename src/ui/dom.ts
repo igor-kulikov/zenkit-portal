@@ -59,7 +59,7 @@ export const loadingBox = (...notes: readonly string[]): HTMLElement =>
   el(
     "div",
     { className: "loading", role: "status" },
-    el("p", {}, "Загружаем данные из Zenkit…"),
+    el("p", {}, "Loading data from Zenkit…"),
     ...notes.map((note) => el("p", { className: "note" }, note)),
   );
 

@@ -3,7 +3,7 @@ import type { Navigate } from "./dom";
 
 export interface KeyViewOptions {
   readonly hasSavedKey: boolean;
-  /** Почему открыт экран, например «Zenkit не принял ключ». */
+  /** Почему открыт экран, например «Zenkit did not accept the key». */
   readonly message: string | null;
   /**
    * Проверяет и сохраняет ключ. Возвращает текст ошибки или `null`, если ключ сохранён:
@@ -21,7 +21,7 @@ export function keyView({ hasSavedKey, message, onSave, onDelete, navigate }: Ke
     autocomplete: "off",
     spellcheck: false,
   });
-  const save = el("button", { type: "submit" }, "Сохранить");
+  const save = el("button", { type: "submit" }, "Save");
   const problem = el("div");
   const showProblem = (text: string | null) => problem.replaceChildren(...(text === null ? [] : [alertBox(text)]));
   showProblem(message);
@@ -29,7 +29,7 @@ export function keyView({ hasSavedKey, message, onSave, onDelete, navigate }: Ke
   const form = el(
     "form",
     { className: "key-form" },
-    el("label", { htmlFor: input.id }, "Ключ API Zenkit"),
+    el("label", { htmlFor: input.id }, "Zenkit API key"),
     input,
     save,
   );
@@ -48,17 +48,17 @@ export function keyView({ hasSavedKey, message, onSave, onDelete, navigate }: Ke
   return el(
     "section",
     { className: "screen" },
-    el("h1", {}, "Ключ Zenkit"),
+    el("h1", {}, "Zenkit key"),
     problem,
-    hasSavedKey ? el("p", { className: "saved" }, "Ключ сохранён") : null,
+    hasSavedKey ? el("p", { className: "saved" }, "Key saved") : null,
     form,
-    el("p", { className: "note" }, "Ключ хранится только в этом браузере и отправляется только в Zenkit"),
+    el("p", { className: "note" }, "The key is stored only in this browser and sent only to Zenkit"),
     hasSavedKey
       ? el(
           "div",
           { className: "actions" },
-          screenLink("Вернуться к отчёту", { view: "report", date: null }, navigate),
-          button("Удалить ключ с этого устройства", onDelete),
+          screenLink("Back to report", { view: "report", date: null }, navigate),
+          button("Delete key from this device", onDelete),
         )
       : null,
   );

@@ -100,7 +100,7 @@ describe("запись", () => {
   const FIELD = "/lists/10/elements";
   const UUID = "0a1b2c3d-0000-4000-8000-0123456789ab";
   const NUMBER = `${UUID}_number`;
-  const newField = { uuid: UUID, name: "Сквозной приоритет", elementcategory: 2, elementData: {} };
+  const newField = { uuid: UUID, name: "Cross-list priority", elementcategory: 2, elementData: {} };
 
   test.each([1500, -0.5, 0, null])("значение приоритета %s отправляется", async (value) => {
     const { http, fetch } = setup(json({ [NUMBER]: value }));

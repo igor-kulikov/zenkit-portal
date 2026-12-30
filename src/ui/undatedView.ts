@@ -22,9 +22,9 @@ export function undatedView({ state, navigate, onRetry }: UndatedViewOptions): H
   return el(
     "section",
     { className: "screen" },
-    el("h1", {}, "Закрытые элементы без даты"),
-    el("p", { className: "note" }, "Zenkit не хранит, когда они закрыты"),
-    el("nav", { className: "links" }, screenLink("Вернуться к отчёту", { view: "report", date: null }, navigate)),
+    el("h1", {}, "Closed items without a date"),
+    el("p", { className: "note" }, "Zenkit does not store when they were closed"),
+    el("nav", { className: "links" }, screenLink("Back to report", { view: "report", date: null }, navigate)),
     ...content(state, onRetry),
   );
 }
@@ -32,16 +32,16 @@ export function undatedView({ state, navigate, onRetry }: UndatedViewOptions): H
 function content(state: UndatedState, onRetry: () => void): Node[] {
   switch (state.status) {
     case "loading":
-      return [loadingBox("Это займёт 1–2 минуты: Zenkit ограничивает число запросов")];
+      return [loadingBox("This will take 1–2 minutes: Zenkit limits the number of requests")];
     case "error":
-      return [alertBox(el("p", {}, errorText(state.reason)), button("Повторить", onRetry))];
+      return [alertBox(el("p", {}, errorText(state.reason)), button("Retry", onRetry))];
     case "incomplete":
       return [
         alertBox(
-          el("p", {}, "Не удалось загрузить всю историю Zenkit"),
-          el("p", {}, "Не загружены списки:"),
+          el("p", {}, "Could not load the full Zenkit history"),
+          el("p", {}, "These lists were not loaded:"),
           nameList(state.failedLists),
-          button("Повторить", onRetry),
+          button("Retry", onRetry),
         ),
       ];
     case "ready":
@@ -51,10 +51,10 @@ function content(state: UndatedState, onRetry: () => void): Node[] {
 
 function itemsContent(items: readonly UndatedItem[]): Node[] {
   if (items.length === 0) {
-    return [el("p", { className: "empty" }, "Элементов без даты нет")];
+    return [el("p", { className: "empty" }, "No items without a date")];
   }
   const taskCount = items.filter((item) => item.subtaskText === null).length;
-  const total = `${tasksText(taskCount)} и ${subtasksText(items.length - taskCount)}`;
+  const total = `${tasksText(taskCount)} and ${subtasksText(items.length - taskCount)}`;
   const lists = [...Map.groupBy(items, (item) => item.listId).values()];
   return [el("p", { className: "total" }, total), ...lists.map(listSection)];
 }

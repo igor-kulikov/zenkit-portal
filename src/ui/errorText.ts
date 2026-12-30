@@ -2,15 +2,15 @@ import type { SaveFailure } from "../loading/priorityStore";
 import { PRIORITY_FIELD_NAME } from "../priorities/model";
 import type { ZenkitErrorReason } from "../zenkit/errors";
 
-const REJECTED = "Не удалось получить данные из Zenkit: запрос отклонён";
+const REJECTED = "Could not get data from Zenkit: the request was rejected";
 
 const texts: Readonly<Record<ZenkitErrorReason, string>> = {
-  "key-rejected": "Zenkit не принял ключ",
+  "key-rejected": "Zenkit did not accept the key",
   forbidden: REJECTED,
   rejected: REJECTED,
-  unavailable: "Не удалось получить данные из Zenkit: сервис не отвечает",
-  offline: "Нет соединения с интернетом",
-  unexpected: "Не удалось получить данные из Zenkit: формат ответа изменился",
+  unavailable: "Could not get data from Zenkit: the service is not responding",
+  offline: "No internet connection",
+  unexpected: "Could not get data from Zenkit: the response format has changed",
 };
 
 export const errorText = (reason: ZenkitErrorReason): string => texts[reason];
@@ -19,19 +19,19 @@ export const errorText = (reason: ZenkitErrorReason): string => texts[reason];
 export function saveErrorText({ reason, listName, titles }: SaveFailure): string {
   switch (reason) {
     case "forbidden":
-      return `Zenkit не разрешает изменять список «${listName}», поэтому задать приоритет его задачам нельзя`;
+      return `Zenkit does not allow changes to the list “${listName}”, so its tasks cannot be prioritized`;
     case "wrong-type":
-      return `В списке «${listName}» поле «${PRIORITY_FIELD_NAME}» не числовое. Переименуйте его или сделайте числовым в Zenkit`;
+      return `In the list “${listName}”, the field “${PRIORITY_FIELD_NAME}” is not a number field. Rename it or make it a number field in Zenkit`;
     case "gone":
-      return `Задачу «${titles[0] ?? ""}» закрыли, удалили или перенесли в другой список`;
+      return `The task “${titles[0] ?? ""}” was closed, deleted, or moved to another list`;
     case "offline":
-      return "Порядок не сохранён: нет соединения с интернетом";
+      return "Order not saved: no internet connection";
     case "unavailable":
-      return "Порядок не сохранён: Zenkit не отвечает";
+      return "Order not saved: Zenkit is not responding";
     case "rejected":
     case "key-rejected":
-      return "Порядок не сохранён: Zenkit отклонил запрос";
+      return "Order not saved: Zenkit rejected the request";
     case "unexpected":
-      return "Порядок не сохранён: формат ответа Zenkit изменился";
+      return "Order not saved: the Zenkit response format has changed";
   }
 }

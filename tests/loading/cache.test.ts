@@ -157,7 +157,7 @@ describe("что не сохраняется", () => {
   test("неполные данные", async () => {
     const cache = newCache();
     api.eventsSince.mockRejectedValueOnce(new ZenkitError("unavailable", "503"));
-    expect((await cache.since(DAY)).failedLists).toEqual(["папка «Дом»"]);
+    expect((await cache.since(DAY)).failedLists).toEqual(["folder “Дом”"]);
     expect((await cache.since(DAY)).failedLists).toEqual([]);
     expect(loads()).toBe(2);
   });

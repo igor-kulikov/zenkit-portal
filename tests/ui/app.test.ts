@@ -55,7 +55,7 @@ const shows = (text: string) => vi.waitFor(() => expect(root.textContent).toCont
 const showsReport = (day: string) =>
   vi.waitFor(() => {
     expect(heading()).toBe(day);
-    expect(root.textContent).toContain("Данные получены в");
+    expect(root.textContent).toContain("Data as of");
   });
 const loads = () => requests.filter((path) => path === "/users/me").length;
 
@@ -72,12 +72,12 @@ function pickDate(date: string) {
 describe("отчёт", () => {
   test("при открытии — за сегодня", async () => {
     start();
-    expect(root.textContent).toContain("Загружаем данные из Zenkit…");
-    await showsReport("25 декабря 2026, пятница");
+    expect(root.textContent).toContain("Loading data from Zenkit…");
+    await showsReport("Friday, 25 December 2026");
     expect(outline(root)).toEqual([
       "# Покупки",
       "✓ Подарок на день рождения 13:05",
-      "(Продукты на неделю открыта)",
+      "(Продукты на неделю open)",
       "- ✓ Молоко безлактозное 19:00",
       "- ✓ Хлеб 19:20",
       "# Ремонт",
@@ -87,62 +87,62 @@ describe("отчёт", () => {
 
   test("дата из адреса", async () => {
     start("/?date=2026-12-24");
-    await showsReport("24 декабря 2026, четверг");
+    await showsReport("Thursday, 24 December 2026");
     expect(outline(root)).toEqual([
       "# Покупки",
-      "(Продукты на неделю открыта)",
+      "(Продукты на неделю open)",
       "- ✓ Кофе 11:00",
       "# Ремонт",
       "✓ <img src=x onerror=alert(1)> Повесить полку 09:00",
-      expect.stringMatching(/^\(Покрасить стены .* закрыта\)$/),
+      expect.stringMatching(/^\(Покрасить стены .* closed\)$/),
       "- ✓ Купить краску 10:00",
     ]);
   });
 
-  test("неверная дата в адресе: запросов нет, «Сегодня» открывает отчёт", async () => {
+  test("неверная дата в адресе: запросов нет, «Today» открывает отчёт", async () => {
     start("/?date=2099-01-01");
-    await shows("Нельзя выбрать будущую дату");
+    await shows("A future date cannot be selected");
     expect(requests).toEqual([]);
-    clickButton(root, "Сегодня");
-    await showsReport("25 декабря 2026, пятница");
+    clickButton(root, "Today");
+    await showsReport("Friday, 25 December 2026");
     expect(address()).toBe("/");
   });
 
-  test("«Обновить» загружает данные заново, переход между днями — нет", async () => {
+  test("«Refresh» загружает данные заново, переход между днями — нет", async () => {
     start("/?date=2026-12-24");
-    await showsReport("24 декабря 2026, четверг");
+    await showsReport("Thursday, 24 December 2026");
     pickDate("2026-12-25");
-    await showsReport("25 декабря 2026, пятница");
+    await showsReport("Friday, 25 December 2026");
     expect(loads()).toBe(1);
 
     now += 60_000;
-    clickButton(root, "Обновить");
-    await shows("Данные получены в 20:01");
+    clickButton(root, "Refresh");
+    await shows("Data as of 20:01");
     expect(loads()).toBe(2);
   });
 
   test("часть списков не загрузилась", async () => {
     override = (path) => (path === "/lists/11/elements" ? json({}, 404) : undefined);
     start();
-    await shows("Отчёт неполный. Не загружены списки:");
+    await shows("The report is incomplete. These lists were not loaded:");
     expect(root.querySelector("[role=alert] li")?.textContent).toBe("Ремонт");
     expect(outline(root)).toContain("# Покупки");
   });
 
-  test("после ошибки «Повторить» показывает отчёт", async () => {
+  test("после ошибки «Retry» показывает отчёт", async () => {
     override = () => json({}, 404);
     start();
-    await shows("Не удалось получить данные из Zenkit: запрос отклонён");
+    await shows("Could not get data from Zenkit: the request was rejected");
     override = () => undefined;
-    clickButton(root, "Повторить");
-    await showsReport("25 декабря 2026, пятница");
+    clickButton(root, "Retry");
+    await showsReport("Friday, 25 December 2026");
   });
 
   test("нет интернета", async () => {
     const onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
     override = () => Promise.reject(new TypeError("Failed to fetch"));
     start();
-    await shows("Нет соединения с интернетом");
+    await shows("No internet connection");
     onLine.mockRestore();
   });
 
@@ -155,11 +155,11 @@ describe("отчёт", () => {
         : undefined;
     start();
     pickDate("2026-12-24");
-    await showsReport("24 декабря 2026, четверг");
+    await showsReport("Thursday, 24 December 2026");
 
     slow[0]!(undefined);
     await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(heading()).toBe("24 декабря 2026, четверг");
+    expect(heading()).toBe("Thursday, 24 December 2026");
     expect(outline(root)).toContain("- ✓ Кофе 11:00");
   });
 
@@ -171,41 +171,41 @@ describe("отчёт", () => {
         : undefined;
     start();
     pickDate("2026-12-24");
-    await showsReport("24 декабря 2026, четверг");
+    await showsReport("Thursday, 24 December 2026");
     fail();
     await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(heading()).toBe("24 декабря 2026, четверг");
+    expect(heading()).toBe("Thursday, 24 December 2026");
   });
 });
 
 describe("соседние дни", () => {
   test("на два дня назад и обратно к сегодняшнему", async () => {
     start();
-    await showsReport("25 декабря 2026, пятница");
-    clickButton(root, "Предыдущий день");
-    await showsReport("24 декабря 2026, четверг");
+    await showsReport("Friday, 25 December 2026");
+    clickButton(root, "Previous day");
+    await showsReport("Thursday, 24 December 2026");
     expect(address()).toBe("/?date=2026-12-24");
-    clickButton(root, "Предыдущий день");
-    await showsReport("23 декабря 2026, среда");
-    clickButton(root, "Следующий день");
-    await showsReport("24 декабря 2026, четверг");
+    clickButton(root, "Previous day");
+    await showsReport("Wednesday, 23 December 2026");
+    clickButton(root, "Next day");
+    await showsReport("Thursday, 24 December 2026");
     expect(outline(root)).toContain("- ✓ Кофе 11:00");
-    clickButton(root, "Следующий день");
-    await showsReport("25 декабря 2026, пятница");
+    clickButton(root, "Next day");
+    await showsReport("Friday, 25 December 2026");
     expect(address()).toBe("/");
-    expect(isDisabled(root, "Следующий день")).toBe(true);
+    expect(isDisabled(root, "Next day")).toBe(true);
   });
 
   test("неделю назад портал листает за две загрузки", async () => {
     start();
-    await showsReport("25 декабря 2026, пятница");
+    await showsReport("Friday, 25 December 2026");
     for (let days = 1; days <= 8; days++) {
-      clickButton(root, "Предыдущий день");
+      clickButton(root, "Previous day");
     }
-    await showsReport("17 декабря 2026, четверг");
+    await showsReport("Thursday, 17 December 2026");
     expect(loads()).toBe(2);
-    clickButton(root, "Предыдущий день");
-    await showsReport("16 декабря 2026, среда");
+    clickButton(root, "Previous day");
+    await showsReport("Wednesday, 16 December 2026");
     expect(loads()).toBe(3);
   });
 });
@@ -213,70 +213,70 @@ describe("соседние дни", () => {
 describe("переходы", () => {
   test("«Назад» и «Вперёд» переключают экраны и дни", async () => {
     start();
-    await showsReport("25 декабря 2026, пятница");
+    await showsReport("Friday, 25 December 2026");
     pickDate("2026-12-24");
-    await showsReport("24 декабря 2026, четверг");
+    await showsReport("Thursday, 24 December 2026");
     expect(address()).toBe("/?date=2026-12-24");
-    clickLink(root, "Ключ Zenkit");
+    clickLink(root, "Zenkit key");
     expect(address()).toBe("/?view=settings");
-    expect(heading()).toBe("Ключ Zenkit");
+    expect(heading()).toBe("Zenkit key");
 
     history.back();
-    await showsReport("24 декабря 2026, четверг");
+    await showsReport("Thursday, 24 December 2026");
     history.back();
-    await showsReport("25 декабря 2026, пятница");
+    await showsReport("Friday, 25 December 2026");
     history.forward();
-    await showsReport("24 декабря 2026, четверг");
+    await showsReport("Thursday, 24 December 2026");
   });
 
   test("сегодняшняя дата, выбранная в поле, открывает адрес без даты", async () => {
     start("/?date=2026-12-24");
     pickDate("2026-12-25");
     expect(address()).toBe("/");
-    await showsReport("25 декабря 2026, пятница");
+    await showsReport("Friday, 25 December 2026");
   });
 
-  test("повторное «Сегодня» не добавляет записей в историю", async () => {
+  test("повторное «Today» не добавляет записей в историю", async () => {
     start();
     const length = history.length;
-    clickButton(root, "Сегодня");
+    clickButton(root, "Today");
     expect(history.length).toBe(length);
-    await showsReport("25 декабря 2026, пятница");
+    await showsReport("Friday, 25 December 2026");
   });
 });
 
 describe("элементы без даты", () => {
   test("перечень и возврат к отчёту", async () => {
     start();
-    await showsReport("25 декабря 2026, пятница");
-    clickLink(root, "Элементы без даты закрытия");
+    await showsReport("Friday, 25 December 2026");
+    clickLink(root, "Items without a closing date");
     expect(address()).toBe("/?view=undated");
-    await shows("1 задача и 2 подзадачи");
+    await shows("1 task and 2 subtasks");
     expect(outline(root)).toEqual(["# Покупки", "Список из старого приложения", "- Лампочки", "- Батарейки"]);
-    clickLink(root, "Вернуться к отчёту");
-    await showsReport("25 декабря 2026, пятница");
+    clickLink(root, "Back to report");
+    await showsReport("Friday, 25 December 2026");
   });
 
-  test("при неполной загрузке количества нет, «Повторить» загружает заново", async () => {
+  test("при неполной загрузке количества нет, «Retry» загружает заново", async () => {
     override = (path) => (path.startsWith("/workspaces/3/") ? json({}, 404) : undefined);
     start("/?view=undated");
-    await shows("Не удалось загрузить всю историю Zenkit");
-    expect(root.querySelector("[role=alert] li")?.textContent).toBe("папка «Пустая папка»");
-    expect(root.textContent).not.toContain("1 задача");
+    await shows("Could not load the full Zenkit history");
+    expect(root.querySelector("[role=alert] li")?.textContent).toBe("folder “Пустая папка”");
+    expect(root.textContent).not.toContain("1 task");
     override = () => undefined;
-    clickButton(root, "Повторить");
-    await shows("1 задача и 2 подзадачи");
+    clickButton(root, "Retry");
+    await shows("1 task and 2 subtasks");
   });
 });
 
 describe("ключ", () => {
   test("без ключа по любому адресу открыт экран ключа, после сохранения — запрошенный экран", async () => {
     start("/?date=2026-12-24", null);
-    expect(heading()).toBe("Ключ Zenkit");
+    expect(heading()).toBe("Zenkit key");
     expect(requests).toEqual([]);
 
     submitKey(root, `  ${KEY}\n`);
-    await showsReport("24 декабря 2026, четверг");
+    await showsReport("Thursday, 24 December 2026");
     expect(localStorage.getItem(STORAGE_NAME)).toBe(KEY);
     expect(address()).toBe("/?date=2026-12-24");
   });
@@ -284,58 +284,58 @@ describe("ключ", () => {
   test("после сохранения на самом экране ключа открыт отчёт за сегодня", async () => {
     start("/?view=settings", null);
     submitKey(root, KEY);
-    await showsReport("25 декабря 2026, пятница");
+    await showsReport("Friday, 25 December 2026");
     expect(address()).toBe("/");
   });
 
   test("пустое поле", async () => {
     start("/", null);
     submitKey(root, "  ");
-    await shows("Введите ключ");
+    await shows("Enter a key");
     expect(requests).toEqual([]);
   });
 
   test("неверный ключ не заменяет сохранённый", async () => {
     start("/?view=settings");
     submitKey(root, WRONG_KEY);
-    await shows("Zenkit не принял ключ");
+    await shows("Zenkit did not accept the key");
     expect(localStorage.getItem(STORAGE_NAME)).toBe(KEY);
-    clickLink(root, "Вернуться к отчёту");
-    await showsReport("25 декабря 2026, пятница");
+    clickLink(root, "Back to report");
+    await showsReport("Friday, 25 December 2026");
   });
 
   test("при другой ошибке ключ не сохраняется", async () => {
     override = () => json({}, 404);
     start("/", null);
     submitKey(root, KEY);
-    await shows("Не удалось получить данные из Zenkit: запрос отклонён");
+    await shows("Could not get data from Zenkit: the request was rejected");
     expect(localStorage.getItem(STORAGE_NAME)).toBeNull();
   });
 
   test("отозванный ключ: экран ключа с причиной, после нового ключа — запрошенный экран", async () => {
     start("/?view=undated", WRONG_KEY);
-    await shows("Zenkit не принял ключ");
-    expect(heading()).toBe("Ключ Zenkit");
-    expect(root.textContent).toContain("Ключ сохранён");
+    await shows("Zenkit did not accept the key");
+    expect(heading()).toBe("Zenkit key");
+    expect(root.textContent).toContain("Key saved");
     submitKey(root, KEY);
-    await shows("1 задача и 2 подзадачи");
+    await shows("1 task and 2 subtasks");
   });
 
   test("удаление убирает ключ и загруженные данные", async () => {
     start();
-    await showsReport("25 декабря 2026, пятница");
-    clickLink(root, "Ключ Zenkit");
-    clickButton(root, "Удалить ключ с этого устройства");
+    await showsReport("Friday, 25 December 2026");
+    clickLink(root, "Zenkit key");
+    clickButton(root, "Delete key from this device");
 
     expect(localStorage.getItem(STORAGE_NAME)).toBeNull();
-    expect(heading()).toBe("Ключ Zenkit");
-    expect(root.textContent).not.toContain("Ключ сохранён");
-    expect(hasLink(root, "Вернуться к отчёту")).toBe(false);
-    expect(hasButton(root, "Удалить ключ с этого устройства")).toBe(false);
+    expect(heading()).toBe("Zenkit key");
+    expect(root.textContent).not.toContain("Key saved");
+    expect(hasLink(root, "Back to report")).toBe(false);
+    expect(hasButton(root, "Delete key from this device")).toBe(false);
 
     const before = loads();
     submitKey(root, KEY);
-    await showsReport("25 декабря 2026, пятница");
+    await showsReport("Friday, 25 December 2026");
     // Проверка ключа и новая загрузка: прежние данные не использованы.
     expect(loads()).toBe(before + 2);
   });
@@ -347,11 +347,11 @@ describe("ключ", () => {
       path === "/users/me" ? new Promise((resolve) => (answer = () => resolve(json({})))) : undefined;
     submitKey(root, "another-key");
     await vi.waitFor(() => expect(requests).toEqual(["/users/me"]));
-    clickButton(root, "Удалить ключ с этого устройства");
+    clickButton(root, "Delete key from this device");
     answer();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(localStorage.getItem(STORAGE_NAME)).toBeNull();
-    expect(heading()).toBe("Ключ Zenkit");
+    expect(heading()).toBe("Zenkit key");
   });
 
   describe("другая вкладка", () => {
@@ -366,22 +366,22 @@ describe("ключ", () => {
 
     test("удалила ключ: данные исчезают, открыт экран ключа", async () => {
       start();
-      await showsReport("25 декабря 2026, пятница");
+      await showsReport("Friday, 25 December 2026");
       changeElsewhere(null);
-      expect(heading()).toBe("Ключ Zenkit");
-      expect(root.textContent).not.toContain("Ключ сохранён");
+      expect(heading()).toBe("Zenkit key");
+      expect(root.textContent).not.toContain("Key saved");
       expect(root.textContent).not.toContain("Подарок");
     });
 
     test("сохранила ключ: открыт запрошенный экран", async () => {
       start("/?date=2026-12-24", null);
       changeElsewhere(KEY);
-      await showsReport("24 декабря 2026, четверг");
+      await showsReport("Thursday, 24 December 2026");
     });
 
     test("записала то же самое или другую запись: ничего не меняется", async () => {
       start();
-      await showsReport("25 декабря 2026, пятница");
+      await showsReport("Friday, 25 December 2026");
       changeElsewhere(KEY);
       window.dispatchEvent(new StorageEvent("storage", { key: "zenkit-portal.request-times" }));
       expect(root.textContent).toContain("Подарок");
@@ -391,14 +391,14 @@ describe("ключ", () => {
 
   test("сохранённого ключа нет в HTML ни одного экрана", async () => {
     start();
-    await showsReport("25 декабря 2026, пятница");
+    await showsReport("Friday, 25 December 2026");
     expect(document.documentElement.outerHTML).not.toContain(KEY);
-    clickLink(root, "Ключ Zenkit");
+    clickLink(root, "Zenkit key");
     expect(document.documentElement.outerHTML).not.toContain(KEY);
     expect(root.querySelector("input")!.value).toBe("");
-    clickLink(root, "Вернуться к отчёту");
-    clickLink(root, "Элементы без даты закрытия");
-    await shows("1 задача и 2 подзадачи");
+    clickLink(root, "Back to report");
+    clickLink(root, "Items without a closing date");
+    await shows("1 task and 2 subtasks");
     expect(document.documentElement.outerHTML).not.toContain(KEY);
   });
 });
@@ -407,7 +407,7 @@ const pause = () => new Promise((resolve) => setTimeout(resolve, 20));
 
 /** Названия вкладок; открытая — в квадратных скобках. */
 const tabs = () =>
-  [...root.querySelectorAll('nav[aria-label="Разделы портала"] a')].map((link) =>
+  [...root.querySelectorAll('nav[aria-label="Portal sections"] a')].map((link) =>
     link.getAttribute("aria-current") === "page" ? `[${link.textContent}]` : link.textContent,
   );
 const queue = () => [...root.querySelectorAll(".queue-row .title")].map((link) => link.textContent);
@@ -419,91 +419,91 @@ const isWrite = (method: string) => method === "PUT";
 describe("вкладки", () => {
   test("портал открывается на закрытых задачах, вкладка в адресе", async () => {
     start();
-    expect(tabs()).toEqual(["[Закрытые задачи]", "Приоритизация"]);
-    await showsReport("25 декабря 2026, пятница");
-    clickLink(root, "Приоритизация");
+    expect(tabs()).toEqual(["[Closed tasks]", "Priorities"]);
+    await showsReport("Friday, 25 December 2026");
+    clickLink(root, "Priorities");
     expect(address()).toBe("/?view=priorities");
-    expect(tabs()).toEqual(["Закрытые задачи", "[Приоритизация]"]);
-    expect(heading()).toBe("Приоритизация задач");
+    expect(tabs()).toEqual(["Closed tasks", "[Priorities]"]);
+    expect(heading()).toBe("Task priorities");
     await showsQueue(...START);
   });
 
   test("обновление страницы оставляет вкладку приоритетов, возврат открывает отчёт за сегодня", async () => {
     start("/?view=priorities");
-    expect(tabs()).toEqual(["Закрытые задачи", "[Приоритизация]"]);
+    expect(tabs()).toEqual(["Closed tasks", "[Priorities]"]);
     await showsQueue(...START);
-    clickLink(root, "Закрытые задачи");
+    clickLink(root, "Closed tasks");
     expect(address()).toBe("/");
-    await showsReport("25 декабря 2026, пятница");
+    await showsReport("Friday, 25 December 2026");
   });
 
   test("возврат к выбранному дню", async () => {
     start();
     pickDate("2026-12-24");
-    clickLink(root, "Приоритизация");
-    clickLink(root, "Закрытые задачи");
-    await showsReport("24 декабря 2026, четверг");
+    clickLink(root, "Priorities");
+    clickLink(root, "Closed tasks");
+    await showsReport("Thursday, 24 December 2026");
     expect(address()).toBe("/?date=2026-12-24");
   });
 
   test.each([
-    ["/", "26 декабря 2026, суббота", "/"],
-    ["/?date=2026-12-25", "25 декабря 2026, пятница", "/?date=2026-12-25"],
+    ["/", "Saturday, 26 December 2026", "/"],
+    ["/?date=2026-12-25", "Friday, 25 December 2026", "/?date=2026-12-25"],
   ])("возврат к %s после полуночи — %s", async (url, day, expected) => {
     start(url);
-    await showsReport("25 декабря 2026, пятница");
-    clickLink(root, "Приоритизация");
+    await showsReport("Friday, 25 December 2026");
+    clickLink(root, "Priorities");
     await showsQueue(...START);
     now += DAY_MS;
-    clickLink(root, "Закрытые задачи");
+    clickLink(root, "Closed tasks");
     await showsReport(day);
     expect(address()).toBe(expected);
   });
 
   test("экран элементов без даты — на вкладке отчёта, она ведёт к отчёту", async () => {
     start("/?date=2026-12-24");
-    clickLink(root, "Элементы без даты закрытия");
-    expect(tabs()).toEqual(["[Закрытые задачи]", "Приоритизация"]);
-    clickLink(root, "Приоритизация");
-    clickLink(root, "Закрытые задачи");
-    await showsReport("24 декабря 2026, четверг");
+    clickLink(root, "Items without a closing date");
+    expect(tabs()).toEqual(["[Closed tasks]", "Priorities"]);
+    clickLink(root, "Priorities");
+    clickLink(root, "Closed tasks");
+    await showsReport("Thursday, 24 December 2026");
   });
 
   test("«Назад» и «Вперёд» переключают вкладки", async () => {
     start("/?date=2026-12-24");
-    clickLink(root, "Приоритизация");
+    clickLink(root, "Priorities");
     await showsQueue(...START);
     history.back();
-    await showsReport("24 декабря 2026, четверг");
+    await showsReport("Thursday, 24 December 2026");
     history.forward();
     await showsQueue(...START);
-    expect(tabs()).toEqual(["Закрытые задачи", "[Приоритизация]"]);
+    expect(tabs()).toEqual(["Closed tasks", "[Priorities]"]);
   });
 
   test("без ключа и на экране ключа вкладок нет", async () => {
     start("/?view=priorities", null);
-    expect(heading()).toBe("Ключ Zenkit");
+    expect(heading()).toBe("Zenkit key");
     expect(tabs()).toEqual([]);
     submitKey(root, KEY);
     await showsQueue(...START);
     expect(tabs()).toHaveLength(2);
-    clickLink(root, "Ключ Zenkit");
+    clickLink(root, "Zenkit key");
     expect(tabs()).toEqual([]);
-    clickLink(root, "Вернуться к отчёту");
-    await showsReport("25 декабря 2026, пятница");
-    expect(hasLink(root, "Ключ Zenkit")).toBe(true);
+    clickLink(root, "Back to report");
+    await showsReport("Friday, 25 December 2026");
+    expect(hasLink(root, "Zenkit key")).toBe(true);
   });
 
   test("вкладки видны при загрузке и при ошибке", async () => {
     override = () => json({}, 404);
     start("/?view=priorities");
-    expect(root.textContent).toContain("Загружаем данные из Zenkit…");
+    expect(root.textContent).toContain("Loading data from Zenkit…");
     expect(tabs()).toHaveLength(2);
-    await shows("Не удалось получить данные из Zenkit: запрос отклонён");
+    await shows("Could not get data from Zenkit: the request was rejected");
     expect(tabs()).toHaveLength(2);
-    expect(hasLink(root, "Ключ Zenkit")).toBe(true);
+    expect(hasLink(root, "Zenkit key")).toBe(true);
     override = () => undefined;
-    clickButton(root, "Повторить");
+    clickButton(root, "Retry");
     await showsQueue(...START);
   });
 });
@@ -516,11 +516,11 @@ describe("приоритеты", () => {
 
   test("перемещение видно сразу и сохраняется", async () => {
     await openScreen();
-    press("В начало: Лампочки для кухни");
+    press("Move to top: Лампочки для кухни");
     const moved = [START[3]!, ...START.slice(0, 3)];
     expect(queue()).toEqual(moved);
-    expect(root.textContent).toContain("Сохраняем…");
-    await shows("Порядок сохранён");
+    expect(root.textContent).toContain("Saving…");
+    await shows("Order saved");
     // Другое устройство видит тот же порядок.
     const other = document.createElement("main");
     startApp({ root: other, clock: () => now, fetch: zenkit.fetch });
@@ -534,17 +534,17 @@ describe("приоритеты", () => {
     let release = () => {};
     override = (_path, method) =>
       isWrite(method) ? new Promise((_resolve, reject) => (release = () => reject(new Error()))) : undefined;
-    press("В начало: Лампочки для кухни");
-    press("Убрать: Продукты на неделю");
-    clickLink(root, "Закрытые задачи");
-    await showsReport("25 декабря 2026, пятница");
+    press("Move to top: Лампочки для кухни");
+    press("Remove: Продукты на неделю");
+    clickLink(root, "Closed tasks");
+    await showsReport("Friday, 25 December 2026");
     override = () => undefined;
     release();
     const food = zenkit.entries.find(({ shortId }) => shortId === "t-food")!;
     await vi.waitFor(() => expect(food["00000000-0000-4000-8000-000000000010_number"]).toBeNull(), 3000);
-    expect(heading()).toBe("25 декабря 2026, пятница");
-    clickLink(root, "Приоритизация");
-    expect(root.textContent).toContain("Порядок сохранён");
+    expect(heading()).toBe("Friday, 25 December 2026");
+    clickLink(root, "Priorities");
+    expect(root.textContent).toContain("Order saved");
     expect(queue()).toEqual([START[3], START[0], START[2]]);
   });
 
@@ -556,29 +556,29 @@ describe("приоритеты", () => {
     };
     await openScreen();
     expect(leaving()).toBe(false);
-    press("В начало: Лампочки для кухни");
+    press("Move to top: Лампочки для кухни");
     expect(leaving()).toBe(true);
-    clickLink(root, "Закрытые задачи");
+    clickLink(root, "Closed tasks");
     expect(leaving()).toBe(true);
-    clickLink(root, "Приоритизация");
-    await shows("Порядок сохранён");
+    clickLink(root, "Priorities");
+    await shows("Order saved");
     expect(leaving()).toBe(false);
   });
 
   test("сбой: сообщение, которое можно закрыть", async () => {
     await openScreen();
     override = (_path, method) => (isWrite(method) ? json({}, 403) : undefined);
-    press("В начало: Лампочки для кухни");
-    await shows("Zenkit не разрешает изменять список «Покупки»");
+    press("Move to top: Лампочки для кухни");
+    await shows("Zenkit does not allow changes to the list “Покупки”");
     expect(queue()).toEqual(START);
-    clickButton(root, "Закрыть");
+    clickButton(root, "Close");
     expect(root.querySelector("[role=alert]")).toBeNull();
   });
 
   test("непринятый ключ открывает экран ключа, после нового — снова приоритеты", async () => {
     start("/?view=priorities", WRONG_KEY);
-    await shows("Zenkit не принял ключ");
-    expect(heading()).toBe("Ключ Zenkit");
+    await shows("Zenkit did not accept the key");
+    expect(heading()).toBe("Zenkit key");
     submitKey(root, KEY);
     await showsQueue(...START);
   });
@@ -586,24 +586,24 @@ describe("приоритеты", () => {
   test("ключ отозвали во время работы: экран ключа вместо сообщения о сбое", async () => {
     await openScreen();
     override = () => json({}, 401);
-    press("В начало: Лампочки для кухни");
-    await shows("Zenkit не принял ключ");
-    expect(heading()).toBe("Ключ Zenkit");
-    expect(root.textContent).not.toContain("Порядок не сохранён");
+    press("Move to top: Лампочки для кухни");
+    await shows("Zenkit did not accept the key");
+    expect(heading()).toBe("Zenkit key");
+    expect(root.textContent).not.toContain("Order not saved");
   });
 
   test("ключ отозвали, пока открыта другая вкладка: она остаётся, экран ключа — при возврате", async () => {
     await openScreen();
-    clickLink(root, "Закрытые задачи");
-    await showsReport("25 декабря 2026, пятница");
-    clickLink(root, "Приоритизация");
+    clickLink(root, "Closed tasks");
+    await showsReport("Friday, 25 December 2026");
+    clickLink(root, "Priorities");
     override = () => json({}, 401);
-    press("В начало: Лампочки для кухни");
-    clickLink(root, "Закрытые задачи");
+    press("Move to top: Лампочки для кухни");
+    clickLink(root, "Closed tasks");
     await pause();
-    expect(heading()).toBe("25 декабря 2026, пятница");
-    clickLink(root, "Приоритизация");
-    await shows("Zenkit не принял ключ");
+    expect(heading()).toBe("Friday, 25 December 2026");
+    clickLink(root, "Priorities");
+    await shows("Zenkit did not accept the key");
   });
 
   test("после удаления и смены ключа во время сохранения прежние задачи не появляются", async () => {
@@ -611,24 +611,24 @@ describe("приоритеты", () => {
     const releases: (() => void)[] = [];
     override = (_path, method) =>
       isWrite(method) ? new Promise((resolve) => releases.push(() => resolve(json({}, 404)))) : undefined;
-    press("В начало: Лампочки для кухни");
-    press("Убрать: Продукты на неделю");
+    press("Move to top: Лампочки для кухни");
+    press("Remove: Продукты на неделю");
     await vi.waitFor(() => expect(releases).toHaveLength(1));
-    clickLink(root, "Ключ Zenkit");
-    clickButton(root, "Удалить ключ с этого устройства");
+    clickLink(root, "Zenkit key");
+    clickButton(root, "Delete key from this device");
     releases[0]!();
     await pause();
-    expect(heading()).toBe("Ключ Zenkit");
+    expect(heading()).toBe("Zenkit key");
     expect(root.textContent).not.toContain("Лампочки");
     expect(releases).toHaveLength(1);
 
     zenkit.entries.length = 0;
     override = () => undefined;
     submitKey(root, "another-key");
-    await showsReport("25 декабря 2026, пятница");
-    clickLink(root, "Приоритизация");
+    await showsReport("Friday, 25 December 2026");
+    clickLink(root, "Priorities");
     expect(root.textContent).not.toContain("Лампочки");
-    await shows("Открытых задач нет");
+    await shows("No open tasks");
   });
 
   describe("перетаскивание", () => {
@@ -654,21 +654,21 @@ describe("приоритеты", () => {
       const expected = [START[0]!, "Отрепетировать доклад", ...START.slice(1)];
       expect(queue()).toEqual(expected);
       expect(requests).not.toContain("/lists/20/entries/t-slides");
-      await shows("Порядок сохранён");
+      await shows("Order saved");
       expect(queue()).toEqual(expected);
       expect(requests).toContain("/lists/20/entries/t-slides");
     });
 
     test("результат сохранения, пришедший во время жеста, показан после него", async () => {
       await openScreen();
-      press("В начало: Лампочки для кухни");
+      press("Move to top: Лампочки для кухни");
       layOut();
       pointer("pointerdown", handleOf(START[0]!), 60);
       pointer("pointermove", document, 100);
       await pause();
-      expect(root.textContent).toContain("Сохраняем…");
+      expect(root.textContent).toContain("Saving…");
       pointer("pointercancel", document, 100);
-      expect(root.textContent).toContain("Порядок сохранён");
+      expect(root.textContent).toContain("Order saved");
     });
 
     test("новые данные, пришедшие во время жеста, показаны после него", async () => {
@@ -677,12 +677,12 @@ describe("приоритеты", () => {
       layOut();
       pointer("pointerdown", handleOf(START[3]!), 140);
       pointer("pointermove", document, 5);
-      clickButton(root, "Обновить");
+      clickButton(root, "Refresh");
       await pause();
       expect(queue()).toEqual(START);
       pointer("pointerup", document, 5);
       expect(queue()).toEqual([START[3], START[0], "Новое название", START[2]]);
-      await shows("Порядок сохранён");
+      await shows("Order saved");
     });
   });
 });
@@ -710,8 +710,8 @@ describe("изменения, сделанные в Zenkit", () => {
   };
 
   const refresh = async () => {
-    clickButton(root, "Обновить");
-    await vi.waitFor(() => expect(isDisabled(root, "Обновить")).toBe(false));
+    clickButton(root, "Refresh");
+    await vi.waitFor(() => expect(isDisabled(root, "Refresh")).toBe(false));
     expect(root.querySelector("[role=alert]")).toBeNull();
   };
   const waiting = () => {
@@ -739,8 +739,8 @@ describe("изменения, сделанные в Zenkit", () => {
   test("место между прежними соседями остаётся и после перемещений, сделанных, пока задача закрыта", async () => {
     close("t-food");
     await refresh();
-    press(`Выше: ${LAMP}`);
-    await shows("Порядок сохранён");
+    press(`Move up: ${LAMP}`);
+    await shows("Order saved");
     expect(queue()).toEqual([TILE, LAMP, CONTRACT]);
     reopen("t-food");
     await refresh();
@@ -758,8 +758,8 @@ describe("изменения, сделанные в Zenkit", () => {
     await refresh();
     expect(queue()).toEqual(START);
     expect(listOf(FOOD)).toBe("Ремонт");
-    press(`В начало: ${FOOD}`);
-    await shows("Порядок сохранён");
+    press(`Move to top: ${FOOD}`);
+    await shows("Order saved");
     expect(queue()).toEqual([FOOD, TILE, CONTRACT, LAMP]);
   });
 
@@ -781,12 +781,12 @@ describe("изменения, сделанные в Zenkit", () => {
     zenkit.entries.push({ ...entry("t-food"), id: 901, shortId: "t-food-copy", displayString: "Копия" });
     await refresh();
     expect(queue()).toEqual([TILE, FOOD, "Копия", CONTRACT, LAMP]);
-    press("Выше: Копия");
-    await shows("Порядок сохранён");
+    press("Move up: Копия");
+    await shows("Order saved");
     expect(queue()).toEqual([TILE, "Копия", FOOD, CONTRACT, LAMP]);
-    press("Убрать: Копия");
+    press("Remove: Копия");
     await vi.waitFor(() => expect(entry("t-food-copy")[key(LISTS.shopping)]).toBeNull());
-    await shows("Порядок сохранён");
+    await shows("Order saved");
     expect(queue()).toEqual(START);
   });
 
@@ -820,15 +820,15 @@ describe("изменения, сделанные в Zenkit", () => {
 
   test("перемещение в портале не меняет порядок в списке", async () => {
     const before = zenkit.entries.map(({ shortId, sortOrder }) => [shortId, sortOrder]);
-    press(`В начало: ${LAMP}`);
-    await shows("Порядок сохранён");
+    press(`Move to top: ${LAMP}`);
+    await shows("Order saved");
     expect(zenkit.entries.map(({ shortId, sortOrder }) => [shortId, sortOrder])).toEqual(before);
   });
 
   describe("два портала", () => {
     let other: HTMLElement;
     const pressOther = (label: string) => other.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!.click();
-    const otherSaved = () => vi.waitFor(() => expect(other.textContent).toContain("Порядок сохранён"));
+    const otherSaved = () => vi.waitFor(() => expect(other.textContent).toContain("Order saved"));
 
     beforeEach(async () => {
       other = document.createElement("main");
@@ -837,18 +837,18 @@ describe("изменения, сделанные в Zenkit", () => {
     });
 
     test("переместили разные задачи: сохранены оба перемещения", async () => {
-      press(`В начало: ${LAMP}`);
-      await shows("Порядок сохранён");
-      pressOther(`В конец: ${TILE}`);
+      press(`Move to top: ${LAMP}`);
+      await shows("Order saved");
+      pressOther(`Move to bottom: ${TILE}`);
       await otherSaved();
       await refresh();
       expect(queue()).toEqual([LAMP, FOOD, CONTRACT, TILE]);
     });
 
     test("переместили одну и ту же: действует последнее", async () => {
-      press(`В начало: ${CONTRACT}`);
-      await shows("Порядок сохранён");
-      pressOther(`В конец: ${CONTRACT}`);
+      press(`Move to top: ${CONTRACT}`);
+      await shows("Order saved");
+      pressOther(`Move to bottom: ${CONTRACT}`);
       await otherSaved();
       await refresh();
       expect(queue()).toEqual([TILE, FOOD, LAMP, CONTRACT]);
@@ -863,7 +863,7 @@ describe("возврат на экран приоритетов", () => {
     await showsQueue(...START);
     requests.length = 0;
   };
-  const waitUntilLoaded = () => vi.waitFor(() => expect(isDisabled(root, "Обновить")).toBe(false));
+  const waitUntilLoaded = () => vi.waitFor(() => expect(isDisabled(root, "Refresh")).toBe(false));
 
   test("из фона: данные старше 5 минут загружаются заново", async () => {
     await openScreen();
@@ -873,11 +873,11 @@ describe("возврат на экран приоритетов", () => {
     now += 1;
     returnToScreen();
     returnToScreen();
-    expect(root.textContent).toContain("Загружаем данные из Zenkit…");
+    expect(root.textContent).toContain("Loading data from Zenkit…");
     expect(queue()).toEqual(START);
     await waitUntilLoaded();
     expect(loads()).toBe(1);
-    expect(root.textContent).toContain("Данные получены в 20:05");
+    expect(root.textContent).toContain("Data as of 20:05");
   });
 
   test("экран всё ещё скрыт: загрузки нет", async () => {
@@ -891,16 +891,16 @@ describe("возврат на экран приоритетов", () => {
 
   test("с другой вкладки портала", async () => {
     await openScreen();
-    clickLink(root, "Закрытые задачи");
-    await showsReport("25 декабря 2026, пятница");
+    clickLink(root, "Closed tasks");
+    await showsReport("Friday, 25 December 2026");
     requests.length = 0;
-    clickLink(root, "Приоритизация");
+    clickLink(root, "Priorities");
     expect(loads()).toBe(0);
-    clickLink(root, "Закрытые задачи");
+    clickLink(root, "Closed tasks");
     now += MINUTES_5 + 1;
     returnToScreen();
     expect(loads()).toBe(0);
-    clickLink(root, "Приоритизация");
+    clickLink(root, "Priorities");
     expect(loads()).toBe(1);
     await waitUntilLoaded();
   });
@@ -910,63 +910,63 @@ describe("возврат на экран приоритетов", () => {
     let release: (() => void) | undefined;
     override = (_path, method) =>
       isWrite(method) ? new Promise((resolve) => (release = () => resolve(json({}, 403)))) : undefined;
-    press("В начало: Лампочки для кухни");
+    press("Move to top: Лампочки для кухни");
     await vi.waitFor(() => expect(release).toBeDefined());
     now += MINUTES_5 + 1;
-    expect(isDisabled(root, "Обновить")).toBe(true);
+    expect(isDisabled(root, "Refresh")).toBe(true);
     returnToScreen();
     expect(loads()).toBe(0);
     override = () => undefined;
     release!();
-    await shows("Zenkit не разрешает изменять список «Покупки»");
+    await shows("Zenkit does not allow changes to the list “Покупки”");
   });
 
-  test("сообщение о сбое сохранения остаётся, «Обновить» его убирает", async () => {
+  test("сообщение о сбое сохранения остаётся, «Refresh» его убирает", async () => {
     await openScreen();
     override = (_path, method) => (isWrite(method) ? json({}, 403) : undefined);
-    press("В начало: Лампочки для кухни");
-    await shows("Zenkit не разрешает изменять");
+    press("Move to top: Лампочки для кухни");
+    await shows("Zenkit does not allow changes");
     now += MINUTES_5 + 1;
     returnToScreen();
     await waitUntilLoaded();
-    expect(root.textContent).toContain("Zenkit не разрешает изменять");
-    clickButton(root, "Обновить");
+    expect(root.textContent).toContain("Zenkit does not allow changes");
+    clickButton(root, "Refresh");
     await waitUntilLoaded();
-    expect(root.textContent).not.toContain("Zenkit не разрешает изменять");
+    expect(root.textContent).not.toContain("Zenkit does not allow changes");
   });
 
-  test("обновить не удалось: очередь и время прежние, «Повторить» загружает снова", async () => {
+  test("обновить не удалось: очередь и время прежние, «Retry» загружает снова", async () => {
     await openScreen();
     now += MINUTES_5 + 1;
     override = () => json({}, 404);
     returnToScreen();
-    await shows("Не удалось получить данные из Zenkit: запрос отклонён");
+    await shows("Could not get data from Zenkit: the request was rejected");
     expect(queue()).toEqual(START);
-    expect(root.textContent).toContain("Данные получены в 20:00");
+    expect(root.textContent).toContain("Data as of 20:00");
     override = () => undefined;
-    press("В начало: Лампочки для кухни");
-    await shows("Порядок сохранён");
-    clickButton(root, "Повторить");
+    press("Move to top: Лампочки для кухни");
+    await shows("Order saved");
+    clickButton(root, "Retry");
     await waitUntilLoaded();
     expect(root.querySelector("[role=alert]")).toBeNull();
-    expect(root.textContent).toContain("Данные получены в 20:05");
+    expect(root.textContent).toContain("Data as of 20:05");
   });
 });
 
 describe("наступил следующий день", () => {
   test("отчёт за сегодня сменяется отчётом за новый день", async () => {
     start();
-    await showsReport("25 декабря 2026, пятница");
+    await showsReport("Friday, 25 December 2026");
     now += DAY_MS;
     returnToScreen();
-    await showsReport("26 декабря 2026, суббота");
+    await showsReport("Saturday, 26 December 2026");
     expect(root.querySelector("input")!.max).toBe("2026-12-26");
-    expect(root.textContent).toContain("За этот день закрытых задач нет");
+    expect(root.textContent).toContain("No closed tasks on this day");
   });
 
   test("отчёт с датой в адресе остаётся, а ограничение поля сдвигается", async () => {
     start("/?date=2026-12-24");
-    await showsReport("24 декабря 2026, четверг");
+    await showsReport("Thursday, 24 December 2026");
     now += DAY_MS;
     returnToScreen();
     expect(root.querySelector("input")!.max).toBe("2026-12-26");
@@ -981,23 +981,23 @@ describe("наступил следующий день", () => {
 
   test("отчёт за сегодняшнюю дату из адреса загружается заново: когда он загрузился, день ещё не кончился", async () => {
     start("/?date=2026-12-25");
-    await showsReport("25 декабря 2026, пятница");
+    await showsReport("Friday, 25 December 2026");
     now += DAY_MS;
     returnToScreen();
     await vi.waitFor(() => expect(loads()).toBe(2));
-    await showsReport("25 декабря 2026, пятница");
+    await showsReport("Friday, 25 December 2026");
     expect(address()).toBe("/?date=2026-12-25");
-    expect(isDisabled(root, "Следующий день")).toBe(false);
+    expect(isDisabled(root, "Next day")).toBe(false);
   });
 
   test("данные, загруженные перед самой полуночью, после неё загружаются заново", async () => {
     now = new Date(2026, 11, 26).getTime() - 3 * 60_000;
     start("/?date=2026-12-25");
-    await showsReport("25 декабря 2026, пятница");
+    await showsReport("Friday, 25 December 2026");
     now += 3 * 60_000;
     returnToScreen();
-    await shows("Данные получены в 00:00");
-    expect(heading()).toBe("25 декабря 2026, пятница");
+    await shows("Data as of 00:00");
+    expect(heading()).toBe("Friday, 25 December 2026");
     expect(loads()).toBe(2);
   });
 
@@ -1006,14 +1006,14 @@ describe("наступил следующий день", () => {
     ["Asia/Vladivostok", "уже следующая дата"],
   ])("после смены часового пояса на %s отчёт строится заново (%s)", async (zone) => {
     start("/?date=2026-12-24");
-    await showsReport("24 декабря 2026, четверг");
+    await showsReport("Thursday, 24 December 2026");
     expect(outline(root)).toContain("- ✓ Кофе 11:00");
     process.env.TZ = zone;
     try {
       const coffee = new Date(Date.UTC(2026, 11, 24, 10)).toTimeString().slice(0, 5);
       returnToScreen();
       await vi.waitFor(() => expect(outline(root)).toContain(`- ✓ Кофе ${coffee}`));
-      expect(heading()).toBe("24 декабря 2026, четверг");
+      expect(heading()).toBe("Thursday, 24 December 2026");
     } finally {
       process.env.TZ = "Europe/Berlin";
     }
@@ -1021,31 +1021,31 @@ describe("наступил следующий день", () => {
 
   test("дата в адресе, которая была будущей, открывает отчёт, когда наступит", async () => {
     start("/?date=2026-12-26");
-    await shows("Нельзя выбрать будущую дату");
+    await shows("A future date cannot be selected");
     now += DAY_MS;
     returnToScreen();
-    await showsReport("26 декабря 2026, суббота");
+    await showsReport("Saturday, 26 December 2026");
   });
 
   test("отчёт сменяется и тогда, когда окно всё время было на экране", async () => {
     now = new Date(2026, 11, 26).getTime() - 100;
     start();
-    await showsReport("25 декабря 2026, пятница");
+    await showsReport("Friday, 25 December 2026");
     now += 100;
-    await showsReport("26 декабря 2026, суббота");
+    await showsReport("Saturday, 26 December 2026");
   });
 
   test("день проверяется и при возврате фокуса в окно", async () => {
     start();
-    await showsReport("25 декабря 2026, пятница");
+    await showsReport("Friday, 25 December 2026");
     now += DAY_MS;
     window.dispatchEvent(new Event("focus"));
-    await showsReport("26 декабря 2026, суббота");
+    await showsReport("Saturday, 26 December 2026");
   });
 
   test("в тот же день возврат на экран ничего не загружает", async () => {
     start();
-    await showsReport("25 декабря 2026, пятница");
+    await showsReport("Friday, 25 December 2026");
     now += 6 * 60_000 - 1;
     returnToScreen();
     await new Promise((resolve) => setTimeout(resolve, 10));
@@ -1058,6 +1058,6 @@ describe("наступил следующий день", () => {
     now += DAY_MS;
     returnToScreen();
     expect(root.querySelector("input")!.value).toBe("typed");
-    expect(byText(root, "h1", "Ключ Zenkit")).not.toBeNull();
+    expect(byText(root, "h1", "Zenkit key")).not.toBeNull();
   });
 });

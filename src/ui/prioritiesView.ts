@@ -31,8 +31,8 @@ const SLOW_LOADING_MS = 15_000;
 
 const savingTexts: Readonly<Record<PriorityState["saving"], string>> = {
   unchanged: "",
-  saving: "Сохраняем…",
-  saved: "Порядок сохранён",
+  saving: "Saving…",
+  saved: "Order saved",
 };
 
 /** Экран создаётся один раз и обновляется через `render`: строки сохраняют фокус и введённый номер. */
@@ -51,9 +51,9 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
   /** Введённый номер, который подействует после отпускания кнопки мыши. */
   let postponed: (() => void) | null = null;
 
-  const title = el("h1", {}, "Приоритизация задач");
+  const title = el("h1", {}, "Task priorities");
   const time = el("span");
-  const refreshButton = button("Обновить", onRefresh);
+  const refreshButton = button("Refresh", onRefresh);
   const saving = el("p", { className: "saving", ariaLive: "polite" });
   const status = el(
     "div",
@@ -69,13 +69,13 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
   const queueHint = el(
     "p",
     { className: "note" },
-    "В очереди пока нет задач. Перетащите сюда самую важную или нажмите у неё «В очередь»",
+    "The queue is empty. Drag your most important task here or click “Add to queue” next to it",
   );
   const queueColumn = el("section", { className: "column queue-column" }, queueTitle, queueContent);
   const treeTitle = el("h2");
   const treeContent = el("div");
   const treeList = el("ul", { className: "tree" });
-  const treeEmpty = el("p", { className: "note" }, "Все открытые задачи уже в очереди");
+  const treeEmpty = el("p", { className: "note" }, "All open tasks are already in the queue");
   const treeColumn = el("section", { className: "column tree-column" }, treeTitle, treeContent);
   const columns = el("div", { className: "columns" }, queueColumn, treeColumn);
   const empty = el("p", { className: "empty" });
@@ -83,7 +83,7 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
   const links = el(
     "nav",
     { className: "links" },
-    screenLink("Ключ Zenkit", { view: "settings" }, navigate),
+    screenLink("Zenkit key", { view: "settings" }, navigate),
   );
   const element = el("section", { className: "screen priorities" });
 
@@ -134,13 +134,13 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
 
   const loading = createLoadingNotice();
   const loadError = memo((reason: NonNullable<PriorityState["loadError"]>) =>
-    alertBox(el("p", {}, errorText(reason)), button("Повторить", onRefresh)),
+    alertBox(el("p", {}, errorText(reason)), button("Retry", onRefresh)),
   );
   const incomplete = memo((names: readonly string[]) =>
     alertBox(
-      el("p", {}, "Данные неполные. Не загружены списки:"),
+      el("p", {}, "The data is incomplete. These lists were not loaded:"),
       nameList(names),
-      el("p", {}, "Задачи из этих списков остались в очереди и появятся, когда списки загрузятся"),
+      el("p", {}, "Tasks from these lists are still in the queue and will appear once the lists load"),
     ),
   );
   const failureMessage = memo((failure: SaveFailure) => failureBox(failure, onDismiss));
@@ -169,11 +169,11 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
       control.title = text;
       return { control, text };
     };
-    const top = action("top", "В начало", () => placeAt(0));
-    const up = action("up", "Выше", () => placeAt(index - 1));
-    const down = action("down", "Ниже", () => placeAt(index + 1));
-    const bottom = action("bottom", "В конец", () => placeAt(queue.length - 1));
-    const remove = action("remove", "Убрать", () => onMove({ kind: "remove", task: task.shortId }));
+    const top = action("top", "Move to top", () => placeAt(0));
+    const up = action("up", "Move up", () => placeAt(index - 1));
+    const down = action("down", "Move down", () => placeAt(index + 1));
+    const bottom = action("bottom", "Move to bottom", () => placeAt(queue.length - 1));
+    const remove = action("remove", "Remove", () => onMove({ kind: "remove", task: task.shortId }));
     const actions = [top, up, down, bottom, remove];
 
     const number = el("input", { type: "text", inputMode: "numeric", autocomplete: "off", className: "place" });
@@ -244,7 +244,7 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
         const isFirst = index === 0;
         const isLast = index === queue.length - 1;
         number.disabled = disabled;
-        number.ariaLabel = `Номер в очереди: ${task.title}`;
+        number.ariaLabel = `Position in queue: ${task.title}`;
         for (const { control, text: name } of actions) {
           control.ariaLabel = `${name}: ${task.title}`;
         }
@@ -260,7 +260,7 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
 
   function createTreeRow() {
     let task: OpenTask;
-    const add = button("В очередь", () =>
+    const add = button("Add to queue", () =>
       onMove({ kind: "place", task: task.shortId, after: queue.at(-1)?.shortId ?? null }),
     );
     const handle = dragHandle();
@@ -272,7 +272,7 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
       update(next: OpenTask) {
         task = next;
         add.disabled = disabled;
-        add.ariaLabel = `В очередь: ${task.title}`;
+        add.ariaLabel = `Add to queue: ${task.title}`;
         handle.classList.toggle("disabled", disabled);
         updateLink(text, task, lists.get(task.listId));
       },
@@ -306,7 +306,7 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
       return row.element;
     });
     queueRows.sweep();
-    queueTitle.replaceChildren(...titleWithCount("Общая очередь", queue.length));
+    queueTitle.replaceChildren(...titleWithCount("Priority queue", queue.length));
     syncChildren(queueList, rows);
     syncChildren(queueContent, [rows.length === 0 ? queueHint : queueList]);
   }
@@ -314,7 +314,7 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
   function renderTree(snapshot: PrioritySnapshot, waiting: readonly OpenTask[]): void {
     const nodes = buildTree({ ...snapshot, tasks: waiting }).map(folderElement);
     treeRows.sweep();
-    treeTitle.replaceChildren(...titleWithCount("Без приоритета", waiting.length));
+    treeTitle.replaceChildren(...titleWithCount("No priority", waiting.length));
     syncChildren(treeList, nodes);
     syncChildren(treeContent, [waiting.length === 0 ? treeEmpty : treeList]);
   }
@@ -323,7 +323,7 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
   function mainContent(state: PriorityState, snapshot: PrioritySnapshot): HTMLElement {
     if (snapshot.tasks.length === 0) {
       empty.textContent =
-        snapshot.failedLists.length > 0 ? "В загруженных списках открытых задач нет" : "Открытых задач нет";
+        snapshot.failedLists.length > 0 ? "No open tasks in the loaded lists" : "No open tasks";
       return empty;
     }
     renderQueue();
@@ -371,7 +371,7 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
     disabled = state.loading;
     lists = new Map(snapshot?.lists.map((list) => [list.id, list]));
 
-    time.textContent = snapshot === null ? "" : `Данные получены в ${timeText(snapshot.loadedAt)}`;
+    time.textContent = snapshot === null ? "" : `Data as of ${timeText(snapshot.loadedAt)}`;
     refreshButton.disabled = state.loading || state.saving === "saving";
     if (saving.textContent !== savingTexts[state.saving]) {
       saving.textContent = savingTexts[state.saving];
@@ -444,12 +444,12 @@ function createBranch(open: boolean) {
 }
 
 function failureBox(failure: SaveFailure, onDismiss: () => void): HTMLElement {
-  const titles = failure.titles.map((title) => `«${title}»`).join(", ");
+  const titles = failure.titles.map((title) => `“${title}”`).join(", ");
   return alertBox(
     el("p", {}, saveErrorText(failure)),
-    el("p", {}, `Не сохранены действия с задачами: ${titles}`),
-    failure.unread ? el("p", {}, "Нажмите «Обновить», чтобы увидеть порядок, сохранённый в Zenkit") : null,
-    button("Закрыть", onDismiss),
+    el("p", {}, `Changes not saved for tasks: ${titles}`),
+    failure.unread ? el("p", {}, "Click “Refresh” to see the order saved in Zenkit") : null,
+    button("Close", onDismiss),
   );
 }
 
@@ -466,7 +466,7 @@ function createLoadingNotice() {
         const shown = loadingBox();
         box = shown;
         timer = setTimeout(() => {
-          const note = "Это может занять до минуты: Zenkit ограничивает число запросов";
+          const note = "This may take up to a minute: Zenkit limits the number of requests";
           shown.append(el("p", { className: "note" }, note));
         }, SLOW_LOADING_MS);
       }

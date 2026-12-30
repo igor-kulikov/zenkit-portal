@@ -22,35 +22,35 @@ test("без сохранённого ключа видны поле, кнопк
   const { view } = show();
   const input = view.querySelector("input")!;
   expect(input.type).toBe("password");
-  expect(input.labels?.[0]?.textContent).toBe("Ключ API Zenkit");
-  expect(view.textContent).toContain("Ключ хранится только в этом браузере и отправляется только в Zenkit");
-  expect(hasButton(view, "Сохранить")).toBe(true);
-  expect(hasButton(view, "Удалить ключ с этого устройства")).toBe(false);
-  expect(hasLink(view, "Вернуться к отчёту")).toBe(false);
-  expect(view.textContent).not.toContain("Ключ сохранён");
+  expect(input.labels?.[0]?.textContent).toBe("Zenkit API key");
+  expect(view.textContent).toContain("The key is stored only in this browser and sent only to Zenkit");
+  expect(hasButton(view, "Save")).toBe(true);
+  expect(hasButton(view, "Delete key from this device")).toBe(false);
+  expect(hasLink(view, "Back to report")).toBe(false);
+  expect(view.textContent).not.toContain("Key saved");
 });
 
-test("с сохранённым ключом поле пустое, видно «Ключ сохранён»", () => {
+test("с сохранённым ключом поле пустое, видно «Key saved»", () => {
   const { view, navigate, onDelete } = show({ hasSavedKey: true });
   expect(view.querySelector("input")!.value).toBe("");
-  expect(view.textContent).toContain("Ключ сохранён");
+  expect(view.textContent).toContain("Key saved");
 
-  clickLink(view, "Вернуться к отчёту");
+  clickLink(view, "Back to report");
   expect(navigate).toHaveBeenCalledWith({ view: "report", date: null });
-  clickButton(view, "Удалить ключ с этого устройства");
+  clickButton(view, "Delete key from this device");
   expect(onDelete).toHaveBeenCalledOnce();
 });
 
 test("сообщение, с которым открыт экран, видно сразу", () => {
-  show({ message: "Zenkit не принял ключ" });
-  expect(alertText()).toBe("Zenkit не принял ключ");
+  show({ message: "Zenkit did not accept the key" });
+  expect(alertText()).toBe("Zenkit did not accept the key");
 });
 
 test("ошибка сохранения видна, после неё можно попробовать снова", async () => {
-  const onSave = vi.fn(async () => "Введите ключ");
+  const onSave = vi.fn(async () => "Enter a key");
   const { view } = show({ onSave });
   submitKey(view, "");
-  await vi.waitFor(() => expect(alertText()).toBe("Введите ключ"));
+  await vi.waitFor(() => expect(alertText()).toBe("Enter a key"));
   expect(view.querySelector("button")!.disabled).toBe(false);
   submitKey(view, "key");
   expect(onSave).toHaveBeenLastCalledWith("key");
@@ -58,7 +58,7 @@ test("ошибка сохранения видна, после неё можно
 
 test("пока ключ проверяется, второй раз он не отправляется, прежняя ошибка скрыта", () => {
   const onSave = vi.fn(() => new Promise<null>(() => undefined));
-  const { view } = show({ onSave, message: "Zenkit не принял ключ" });
+  const { view } = show({ onSave, message: "Zenkit did not accept the key" });
   submitKey(view, "key");
   view.querySelector("form")!.dispatchEvent(new Event("submit", { cancelable: true }));
   expect(onSave).toHaveBeenCalledOnce();

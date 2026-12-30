@@ -80,7 +80,7 @@ describe("выбор дня", () => {
     ready(empty);
     expect(input().value).toBe(DATE);
     expect(input().max).toBe(TODAY);
-    expect(input().labels?.[0]?.textContent).toBe("День");
+    expect(input().labels?.[0]?.textContent).toBe("Day");
   });
 
   test("выбор даты сразу открывает отчёт", () => {
@@ -127,9 +127,9 @@ describe("выбор дня", () => {
       expect(options.navigate).toHaveBeenCalledWith({ view: "report", date: "2026-01-24" });
     });
 
-    test("«Сегодня» и уход с экрана отменяют набранное", () => {
+    test("«Today» и уход с экрана отменяют набранное", () => {
       type("2026-01-24");
-      clickButton(view.element, "Сегодня");
+      clickButton(view.element, "Today");
       vi.advanceTimersByTime(700);
       expect(options.navigate.mock.calls).toEqual([[{ view: "report", date: null }]]);
       expect(input().value).toBe(DATE);
@@ -143,14 +143,14 @@ describe("выбор дня", () => {
     test("соседний день отсчитывается от набранной даты, если её видно в поле", () => {
       type("2026-12-10");
       input().dispatchEvent(new Event("blur"));
-      clickButton(view.element, "Предыдущий день");
+      clickButton(view.element, "Previous day");
       vi.advanceTimersByTime(700);
       expect(options.navigate.mock.calls).toEqual([[{ view: "report", date: "2026-12-09" }]]);
     });
 
-    test("от набранной сегодняшней даты «Следующий день» не уходит в будущее", () => {
+    test("от набранной сегодняшней даты «Next day» не уходит в будущее", () => {
       type(TODAY);
-      clickButton(view.element, "Следующий день");
+      clickButton(view.element, "Next day");
       expect(options.navigate.mock.calls).toEqual([[{ view: "report", date: TODAY }]]);
     });
 
@@ -198,28 +198,28 @@ describe("выбор дня", () => {
     ["1999-12-31", "1999-12-30", "2000-01-01"],
   ])("соседние дни для %s — %s и %s", (date, previous, next) => {
     render({ status: "loading", date });
-    clickButton(view.element, "Предыдущий день");
+    clickButton(view.element, "Previous day");
     expect(options.navigate).toHaveBeenLastCalledWith({ view: "report", date: previous });
-    clickButton(view.element, "Следующий день");
+    clickButton(view.element, "Next day");
     expect(options.navigate).toHaveBeenLastCalledWith({ view: "report", date: next });
   });
 
-  test("для сегодняшней даты «Следующий день» отключён, пока не наступит новый день", () => {
+  test("для сегодняшней даты «Next day» отключён, пока не наступит новый день", () => {
     render({ status: "loading", date: TODAY });
-    expect(isDisabled(view.element, "Следующий день")).toBe(true);
-    expect(isDisabled(view.element, "Предыдущий день")).toBe(false);
+    expect(isDisabled(view.element, "Next day")).toBe(true);
+    expect(isDisabled(view.element, "Previous day")).toBe(false);
     view.setToday("2026-12-26");
-    expect(isDisabled(view.element, "Следующий день")).toBe(false);
+    expect(isDisabled(view.element, "Next day")).toBe(false);
 
     view.render({ status: "loading", date: "2026-12-26" }, "2026-12-26");
-    expect(isDisabled(view.element, "Следующий день")).toBe(true);
+    expect(isDisabled(view.element, "Next day")).toBe(true);
     view.render({ status: "loading", date: DATE }, "2026-12-26");
-    expect(isDisabled(view.element, "Следующий день")).toBe(false);
+    expect(isDisabled(view.element, "Next day")).toBe(false);
   });
 
-  test("«Сегодня» открывает отчёт без даты в адресе", () => {
+  test("«Today» открывает отчёт без даты в адресе", () => {
     ready(empty);
-    clickButton(view.element, "Сегодня");
+    clickButton(view.element, "Today");
     expect(options.navigate).toHaveBeenCalledWith({ view: "report", date: null });
   });
 
@@ -235,16 +235,16 @@ describe("выбор дня", () => {
 describe("отчёт", () => {
   test("дата с днём недели и время данных", () => {
     ready(full);
-    expect(view.element.querySelector("h1")?.textContent).toBe("24 декабря 2026, четверг");
-    expect(text()).toContain("Данные получены в 09:05");
-    clickButton(view.element, "Обновить");
+    expect(view.element.querySelector("h1")?.textContent).toBe("Thursday, 24 December 2026");
+    expect(text()).toContain("Data as of 09:05");
+    clickButton(view.element, "Refresh");
     expect(options.onRefresh).toHaveBeenCalledOnce();
   });
 
   test.each([
-    [3, 5, "Закрыто: 3 задачи и 5 подзадач"],
-    [3, 0, "Закрыто: 3 задачи и 0 подзадач"],
-    [0, 1, "Закрыто: 0 задач и 1 подзадача"],
+    [3, 5, "Closed: 3 tasks and 5 subtasks"],
+    [3, 0, "Closed: 3 tasks and 0 subtasks"],
+    [0, 1, "Closed: 0 tasks and 1 subtask"],
   ])("количество: %i и %i", (closedTaskCount, closedSubtaskCount, total) => {
     ready({ ...full, closedTaskCount, closedSubtaskCount });
     expect(view.element.querySelector("h1 + .total")?.textContent).toBe(total);
@@ -252,7 +252,7 @@ describe("отчёт", () => {
 
   test("количество видно и в неполном отчёте", () => {
     ready({ ...full, failedLists: ["Дача"] });
-    expect(text()).toContain("Закрыто: 1 задача и 3 подзадачи");
+    expect(text()).toContain("Closed: 1 task and 3 subtasks");
   });
 
   test("количества нет при загрузке, ошибке, неверной дате и пустом дне", () => {
@@ -265,9 +265,9 @@ describe("отчёт", () => {
     ];
     for (const state of states) {
       ready(full);
-      expect(text()).toContain("Закрыто:");
+      expect(text()).toContain("Closed:");
       render(state);
-      expect(text()).not.toContain("Закрыто:");
+      expect(text()).not.toContain("Closed:");
     }
   });
 
@@ -275,12 +275,12 @@ describe("отчёт", () => {
     ready(full);
     expect(outline(view.element)).toEqual([
       "# Покупки",
-      "(Продукты открыта)",
+      "(Продукты open)",
       "- ✓ Хлеб 09:00",
       "- ✓ Сыр 09:30",
       "✓ Подарок 18:07",
       "# Ремонт",
-      "(Стены закрыта)",
+      "(Стены closed)",
       "- ✓ Краска 00:00",
     ]);
     expect(view.element.querySelector("[role=alert]")).toBeNull();
@@ -307,9 +307,9 @@ describe("отчёт", () => {
 
   test("ссылки на другие экраны", () => {
     ready(full);
-    clickLink(view.element, "Элементы без даты закрытия");
+    clickLink(view.element, "Items without a closing date");
     expect(options.navigate).toHaveBeenLastCalledWith({ view: "undated" });
-    clickLink(view.element, "Ключ Zenkit");
+    clickLink(view.element, "Zenkit key");
     expect(options.navigate).toHaveBeenLastCalledWith({ view: "settings" });
   });
 });
@@ -317,61 +317,61 @@ describe("отчёт", () => {
 describe("состояния", () => {
   test("ничего не закрыто", () => {
     ready(empty);
-    expect(text()).toContain("За этот день закрытых задач нет");
+    expect(text()).toContain("No closed tasks on this day");
     expect(view.element.querySelector("[role=alert]")).toBeNull();
   });
 
   test("неполный отчёт", () => {
-    ready({ ...full, failedLists: ["Дача", "папка «Старое»"] });
+    ready({ ...full, failedLists: ["Дача", "folder “Старое”"] });
     const alert = view.element.querySelector("[role=alert]")!;
-    expect(alert.querySelector("p")?.textContent).toBe("Отчёт неполный. Не загружены списки:");
-    expect([...alert.querySelectorAll("li")].map((item) => item.textContent)).toEqual(["Дача", "папка «Старое»"]);
+    expect(alert.querySelector("p")?.textContent).toBe("The report is incomplete. These lists were not loaded:");
+    expect([...alert.querySelectorAll("li")].map((item) => item.textContent)).toEqual(["Дача", "folder “Старое”"]);
     expect(outline(view.element)).toHaveLength(8);
   });
 
   test("неполный отчёт без закрытых задач", () => {
     ready({ ...empty, failedLists: ["Дача"] });
-    expect(text()).toContain("Отчёт неполный");
-    expect(text()).toContain("В загруженных списках закрытых задач нет");
-    expect(text()).not.toContain("За этот день закрытых задач нет");
+    expect(text()).toContain("The report is incomplete");
+    expect(text()).toContain("No closed tasks in the loaded lists");
+    expect(text()).not.toContain("No closed tasks on this day");
   });
 
   test("загрузка: выбор дня работает, прежних данных нет", () => {
     ready(full);
     render({ status: "loading", date: "2026-12-01" });
-    expect(text()).toContain("Загружаем данные из Zenkit…");
-    expect(text()).toContain("1 декабря 2026, вторник");
+    expect(text()).toContain("Loading data from Zenkit…");
+    expect(text()).toContain("Tuesday, 1 December 2026");
     expect(text()).not.toContain("Подарок");
-    expect(text()).not.toContain("Данные получены");
-    expect(hasButton(view.element, "Сегодня")).toBe(true);
+    expect(text()).not.toContain("Data as of");
+    expect(hasButton(view.element, "Today")).toBe(true);
   });
 
   test.each([
-    ["future", "Нельзя выбрать будущую дату"],
-    ["invalid", "Дата должна быть в формате ГГГГ-ММ-ДД"],
+    ["future", "A future date cannot be selected"],
+    ["invalid", "The date must be in YYYY-MM-DD format"],
   ] as const)("неверная дата в адресе: %s", (problem, message) => {
     ready(full);
     render({ status: "bad-date", problem });
     expect(view.element.querySelector("[role=alert]")?.textContent).toBe(message);
     expect(view.element.querySelector("h1")).toBeNull();
     expect(input().value).toBe("");
-    expect(hasButton(view.element, "Сегодня")).toBe(true);
-    expect(isDisabled(view.element, "Предыдущий день")).toBe(true);
-    expect(isDisabled(view.element, "Следующий день")).toBe(true);
+    expect(hasButton(view.element, "Today")).toBe(true);
+    expect(isDisabled(view.element, "Previous day")).toBe(true);
+    expect(isDisabled(view.element, "Next day")).toBe(true);
     expect(text()).not.toContain("Подарок");
   });
 
   test.each<[ZenkitErrorReason, string]>([
-    ["offline", "Нет соединения с интернетом"],
-    ["unavailable", "Не удалось получить данные из Zenkit: сервис не отвечает"],
-    ["rejected", "Не удалось получить данные из Zenkit: запрос отклонён"],
-    ["unexpected", "Не удалось получить данные из Zenkit: формат ответа изменился"],
+    ["offline", "No internet connection"],
+    ["unavailable", "Could not get data from Zenkit: the service is not responding"],
+    ["rejected", "Could not get data from Zenkit: the request was rejected"],
+    ["unexpected", "Could not get data from Zenkit: the response format has changed"],
   ])("ошибка загрузки: %s", (reason, message) => {
     render({ status: "error", date: DATE, reason });
     expect(view.element.querySelector("[role=alert] p")?.textContent).toBe(message);
-    expect(text()).toContain("24 декабря 2026, четверг");
+    expect(text()).toContain("Thursday, 24 December 2026");
     expect(text()).not.toContain("закрытых задач нет");
-    clickButton(view.element, "Повторить");
+    clickButton(view.element, "Retry");
     expect(options.onRetry).toHaveBeenCalledOnce();
   });
 });

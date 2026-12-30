@@ -36,7 +36,7 @@
   {
     "id": 101,
     "uuid": "00000000-0000-4000-8000-000000000010",
-    "name": "Сквозной приоритет",
+    "name": "Cross-list priority",
     "resourceRole": null,
     "elementcategory": 2,
     "elementData": {}

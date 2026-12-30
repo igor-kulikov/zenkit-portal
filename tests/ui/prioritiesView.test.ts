@@ -106,12 +106,12 @@ describe("состояния", () => {
   test("первая загрузка: через 15 секунд — почему она долгая", () => {
     vi.useFakeTimers();
     view.render(state([], [], { ...nothing, loading: true }));
-    expect(view.element.querySelector("h1")?.textContent).toBe("Приоритизация задач");
-    expect(text()).toContain("Загружаем данные из Zenkit…");
+    expect(view.element.querySelector("h1")?.textContent).toBe("Task priorities");
+    expect(text()).toContain("Loading data from Zenkit…");
     vi.advanceTimersByTime(14_999);
     expect(text()).not.toContain("до минуты");
     vi.advanceTimersByTime(1);
-    expect(text()).toContain("Это может занять до минуты: Zenkit ограничивает число запросов");
+    expect(text()).toContain("This may take up to a minute: Zenkit limits the number of requests");
 
     view.render(state());
     expect(view.element.querySelector(".loading")).toBeNull();
@@ -120,24 +120,24 @@ describe("состояния", () => {
   });
 
   test.each<[ZenkitErrorReason, string]>([
-    ["offline", "Нет соединения с интернетом"],
-    ["unavailable", "Не удалось получить данные из Zenkit: сервис не отвечает"],
-    ["rejected", "Не удалось получить данные из Zenkit: запрос отклонён"],
-    ["forbidden", "Не удалось получить данные из Zenkit: запрос отклонён"],
-    ["unexpected", "Не удалось получить данные из Zenkit: формат ответа изменился"],
+    ["offline", "No internet connection"],
+    ["unavailable", "Could not get data from Zenkit: the service is not responding"],
+    ["rejected", "Could not get data from Zenkit: the request was rejected"],
+    ["forbidden", "Could not get data from Zenkit: the request was rejected"],
+    ["unexpected", "Could not get data from Zenkit: the response format has changed"],
   ])("первая загрузка не удалась: %s", (reason, message) => {
     view.render(state([], [], { ...nothing, loadError: reason }));
     expect(view.element.querySelector("[role=alert] p")?.textContent).toBe(message);
-    expect(hasButton(view.element, "Обновить")).toBe(false);
-    clickButton(view.element, "Повторить");
+    expect(hasButton(view.element, "Refresh")).toBe(false);
+    clickButton(view.element, "Retry");
     expect(options.onRefresh).toHaveBeenCalledOnce();
   });
 
   test("данные загружены: очередь, дерево и ссылка на ключ", () => {
     view.render(state());
     expect([...view.element.querySelectorAll("h2")].map((node) => node.textContent)).toEqual([
-      "Общая очередь 4 задачи",
-      "Без приоритета 3 задачи",
+      "Priority queue 4 tasks",
+      "No priority 3 tasks",
     ]);
     expect(queueLines()).toEqual([
       "1 | Купить краску | Покупки",
@@ -147,68 +147,68 @@ describe("состояния", () => {
     ]);
     expect(row(0).querySelector("a")?.href).toBe("https://todo.zenkit.com/i/l10/a");
     expect(alerts()).toEqual([]);
-    clickLink(view.element, "Ключ Zenkit");
+    clickLink(view.element, "Zenkit key");
     expect(options.navigate).toHaveBeenCalledWith({ view: "settings" });
   });
 
   test("очередь пуста", () => {
     view.render(state([]));
-    expect(text()).toContain("Общая очередь 0 задач");
+    expect(text()).toContain("Priority queue 0 tasks");
     expect(text()).toContain(
-      "В очереди пока нет задач. Перетащите сюда самую важную или нажмите у неё «В очередь»",
+      "The queue is empty. Drag your most important task here or click “Add to queue” next to it",
     );
   });
 
   test("все открытые задачи в очереди", () => {
     view.render(state(QUEUE, []));
-    expect(text()).toContain("Все открытые задачи уже в очереди");
+    expect(text()).toContain("All open tasks are already in the queue");
     expect(view.element.querySelector(".tree")).toBeNull();
   });
 
   test("открытых задач нет: загружено всё или не всё", () => {
     view.render(state([], []));
-    expect(text()).toContain("Открытых задач нет");
+    expect(text()).toContain("No open tasks");
     expect(view.element.querySelector("h2")).toBeNull();
     expect(alerts()).toEqual([]);
 
     view.render(withFailedLists(state([], []), "Дача"));
-    expect(text()).toContain("В загруженных списках открытых задач нет");
-    expect(alerts()[0]).toContain("Данные неполные");
+    expect(text()).toContain("No open tasks in the loaded lists");
+    expect(alerts()[0]).toContain("The data is incomplete");
   });
 
   test("загружены не все списки: с задачами можно работать", () => {
     view.render(withFailedLists(state(), "Дача", "Проект"));
     const alert = view.element.querySelector("[role=alert]")!;
-    expect(alert.querySelector("p")?.textContent).toBe("Данные неполные. Не загружены списки:");
+    expect(alert.querySelector("p")?.textContent).toBe("The data is incomplete. These lists were not loaded:");
     expect([...alert.querySelectorAll("li")].map((node) => node.textContent)).toEqual(["Дача", "Проект"]);
     expect(alert.lastElementChild?.textContent).toBe(
-      "Задачи из этих списков остались в очереди и появятся, когда списки загрузятся",
+      "Tasks from these lists are still in the queue and will appear once the lists load",
     );
-    expect(control("В начало: Задача d").disabled).toBe(false);
+    expect(control("Move to top: Задача d").disabled).toBe(false);
   });
 
   test("обновление показанных данных: порядок прежний, действия отключены", () => {
     view.render(state());
     toggle("Огород");
     view.render(state(QUEUE, WAITING, { loading: true }));
-    expect(text()).toContain("Загружаем данные из Zenkit…");
-    expect(text()).toContain("Данные получены в 09:05");
+    expect(text()).toContain("Loading data from Zenkit…");
+    expect(text()).toContain("Data as of 09:05");
     expect(queueLines()).toHaveLength(4);
     const controls = view.element.querySelectorAll<HTMLButtonElement | HTMLInputElement>(".column button, .column input");
     expect([...controls].every(({ disabled }) => disabled)).toBe(true);
     expect(view.element.querySelectorAll(".handle:not(.disabled)")).toHaveLength(0);
-    expect(isDisabled(view.element, "Обновить")).toBe(true);
+    expect(isDisabled(view.element, "Refresh")).toBe(true);
     view.render(state());
     expect(view.element.querySelectorAll(".handle.disabled")).toHaveLength(0);
-    expect(isDisabled(view.element, "Обновить")).toBe(false);
+    expect(isDisabled(view.element, "Refresh")).toBe(false);
   });
 
   test("обновить не удалось: порядок и время прежние, с задачами можно работать", () => {
     view.render(state(QUEUE, WAITING, { loadError: "unavailable" }));
-    expect(alerts()).toEqual(["Не удалось получить данные из Zenkit: сервис не отвечаетПовторить"]);
-    expect(text()).toContain("Данные получены в 09:05");
-    expect(control("В начало: Задача d").disabled).toBe(false);
-    clickButton(view.element, "Повторить");
+    expect(alerts()).toEqual(["Could not get data from Zenkit: the service is not respondingRetry"]);
+    expect(text()).toContain("Data as of 09:05");
+    expect(control("Move to top: Задача d").disabled).toBe(false);
+    clickButton(view.element, "Retry");
     expect(options.onRefresh).toHaveBeenCalledOnce();
   });
 
@@ -218,9 +218,9 @@ describe("состояния", () => {
     expect(line().textContent).toBe("");
     const region = line();
     view.render(state(QUEUE, WAITING, { saving: "saving" }));
-    expect(line().textContent).toBe("Сохраняем…");
+    expect(line().textContent).toBe("Saving…");
     view.render(state(QUEUE, WAITING, { saving: "saved" }));
-    expect(line().textContent).toBe("Порядок сохранён");
+    expect(line().textContent).toBe("Order saved");
     // Область та же, иначе программа чтения с экрана не заметила бы изменения.
     expect(line()).toBe(region);
   });
@@ -240,13 +240,13 @@ describe("задача в очереди", () => {
   beforeEach(() => view.render(state()));
 
   test.each([
-    ["В начало: Задача c", { kind: "place", task: "c", after: null }],
-    ["Выше: Задача b", { kind: "place", task: "b", after: null }],
-    ["Выше: Задача c", { kind: "place", task: "c", after: "a" }],
-    ["Ниже: Купить краску", { kind: "place", task: "a", after: "b" }],
-    ["Ниже: Задача c", { kind: "place", task: "c", after: "d" }],
-    ["В конец: Купить краску", { kind: "place", task: "a", after: "d" }],
-    ["Убрать: Задача b", { kind: "remove", task: "b" }],
+    ["Move to top: Задача c", { kind: "place", task: "c", after: null }],
+    ["Move up: Задача b", { kind: "place", task: "b", after: null }],
+    ["Move up: Задача c", { kind: "place", task: "c", after: "a" }],
+    ["Move down: Купить краску", { kind: "place", task: "a", after: "b" }],
+    ["Move down: Задача c", { kind: "place", task: "c", after: "d" }],
+    ["Move to bottom: Купить краску", { kind: "place", task: "a", after: "d" }],
+    ["Remove: Задача b", { kind: "remove", task: "b" }],
   ])("«%s»", (label, move) => {
     control(label).click();
     expect(options.onMove.mock.calls).toEqual([[move]]);
@@ -255,17 +255,17 @@ describe("задача в очереди", () => {
   test("кнопки, которые ничего не изменят, отключены", () => {
     const disabledIn = (index: number) =>
       [...row(index).querySelectorAll("button")].filter((node) => node.disabled).map((node) => node.title);
-    expect(disabledIn(0)).toEqual(["В начало", "Выше"]);
+    expect(disabledIn(0)).toEqual(["Move to top", "Move up"]);
     expect(disabledIn(1)).toEqual([]);
-    expect(disabledIn(3)).toEqual(["Ниже", "В конец"]);
+    expect(disabledIn(3)).toEqual(["Move down", "Move to bottom"]);
     view.render(state(QUEUE.slice(0, 1)));
-    expect(disabledIn(0)).toEqual(["В начало", "Выше", "Ниже", "В конец"]);
+    expect(disabledIn(0)).toEqual(["Move to top", "Move up", "Move down", "Move to bottom"]);
   });
 
   test("у значков нет текста, ручка скрыта от программ чтения с экрана", () => {
     expect([...row(0).querySelectorAll("button")].map((node) => node.textContent)).toEqual(["", "", "", "", ""]);
     expect(row(0).querySelector(".handle")?.getAttribute("aria-hidden")).toBe("true");
-    expect(numberOf(0).ariaLabel).toBe("Номер в очереди: Купить краску");
+    expect(numberOf(0).ariaLabel).toBe("Position in queue: Купить краску");
   });
 
   test.each<[number, string, string | null]>([
@@ -319,9 +319,9 @@ describe("задача в очереди", () => {
     test("пока кнопка мыши нажата, строки не сдвигаются; сначала действует номер, затем нажатая кнопка", () => {
       view.render(state());
       const input = typing(1, "4");
-      press(control("Убрать: Задача b"), input);
+      press(control("Remove: Задача b"), input);
       expect(options.onMove).not.toHaveBeenCalled();
-      control("Убрать: Задача b").click();
+      control("Remove: Задача b").click();
       expect(options.onMove.mock.calls).toEqual([
         [{ kind: "place", task: "b", after: "d" }],
         [{ kind: "remove", task: "b" }],
@@ -399,23 +399,23 @@ describe("фокус после действия", () => {
 
   test("остаётся на той же кнопке той же задачи, в том числе когда приходит результат сохранения", () => {
     const update = live(QUEUE);
-    press("Ниже: Купить краску");
+    press("Move down: Купить краску");
     expect(queueLines()[1]).toContain("Купить краску");
-    expect(focusedLabel()).toBe("Ниже: Купить краску");
+    expect(focusedLabel()).toBe("Move down: Купить краску");
     update({ saving: "saved" });
-    expect(focusedLabel()).toBe("Ниже: Купить краску");
+    expect(focusedLabel()).toBe("Move down: Купить краску");
   });
 
   test("в браузере, который не ставит фокус на нажатую кнопку, тоже", () => {
     live(QUEUE);
-    control("Выше: Задача c").click();
-    expect(focusedLabel()).toBe("Выше: Задача c");
+    control("Move up: Задача c").click();
+    expect(focusedLabel()).toBe("Move up: Задача c");
   });
 
   test.each([
-    ["В начало: Задача d", "Номер в очереди: Задача d"],
-    ["Выше: Задача b", "Номер в очереди: Задача b"],
-    ["В конец: Купить краску", "Номер в очереди: Купить краску"],
+    ["Move to top: Задача d", "Position in queue: Задача d"],
+    ["Move up: Задача b", "Position in queue: Задача b"],
+    ["Move to bottom: Купить краску", "Position in queue: Купить краску"],
   ])("«%s»: кнопка отключилась — поле номера", (label, expected) => {
     const update = live(QUEUE);
     press(label);
@@ -427,30 +427,30 @@ describe("фокус после действия", () => {
   test("номер, введённый с клавиатуры: фокус остаётся в поле", () => {
     live(QUEUE);
     type(0, "3");
-    expect(focusedLabel()).toBe("Номер в очереди: Купить краску");
+    expect(focusedLabel()).toBe("Position in queue: Купить краску");
   });
 
-  test("«Убрать»: поле номера следующей задачи, а если её нет — заголовок очереди", () => {
+  test("«Remove»: поле номера следующей задачи, а если её нет — заголовок очереди", () => {
     live(QUEUE.slice(0, 3));
-    press("Убрать: Задача b");
-    expect(focusedLabel()).toBe("Номер в очереди: Задача c");
-    press("Убрать: Задача c");
+    press("Remove: Задача b");
+    expect(focusedLabel()).toBe("Position in queue: Задача c");
+    press("Remove: Задача c");
     expect(document.activeElement).toBe(queueHeading());
-    press("Убрать: Купить краску");
+    press("Remove: Купить краску");
     expect(queueLines()).toEqual([]);
     expect(document.activeElement).toBe(queueHeading());
   });
 
   test("сбой вернул задачу на прежнее место: фокус на ней", () => {
     live(QUEUE);
-    press("В начало: Задача d");
+    press("Move to top: Задача d");
     view.render(state());
-    expect(focusedLabel()).toBe("Номер в очереди: Задача d");
+    expect(focusedLabel()).toBe("Position in queue: Задача d");
   });
 
   test("фокус вне очереди не переходит в неё", () => {
     view.render(state());
-    const refresh = byText<HTMLButtonElement>(view.element, "button", "Обновить")!;
+    const refresh = byText<HTMLButtonElement>(view.element, "button", "Refresh")!;
     refresh.focus();
     view.render(state(QUEUE.slice(1)));
     expect(document.activeElement).toBe(refresh);
@@ -461,7 +461,7 @@ describe("фокус после действия", () => {
 
   test("фокус, который портал сам поставил в поле, не вызывает экранную клавиатуру, а нажатие — вызывает", () => {
     live(QUEUE);
-    press("В начало: Задача d");
+    press("Move to top: Задача d");
     const input = document.activeElement as HTMLInputElement;
     expect(input.inputMode).toBe("none");
     input.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
@@ -499,13 +499,13 @@ describe("дерево", () => {
     expect(byText(view.element, ".branch-name", "Ремонт")!.closest("summary")).toBeNull();
   });
 
-  test("«В очередь» ставит задачу последней", () => {
+  test("«Add to queue» ставит задачу последней", () => {
     view.render(state());
     toggle("Покупки");
-    control("В очередь: Позвонить").click();
+    control("Add to queue: Позвонить").click();
     expect(options.onMove.mock.calls).toEqual([[{ kind: "place", task: "x", after: "d" }]]);
     view.render(state([]));
-    control("В очередь: Позвонить").click();
+    control("Add to queue: Позвонить").click();
     expect(options.onMove).toHaveBeenLastCalledWith({ kind: "place", task: "x", after: null });
   });
 
@@ -527,31 +527,31 @@ describe("сбой сохранения", () => {
   const show = (fields: Partial<SaveFailure>) => view.render(state(QUEUE, WAITING, { failure: failure(fields) }));
 
   test.each<[SaveFailure["reason"], string]>([
-    ["forbidden", "Zenkit не разрешает изменять список «Дом», поэтому задать приоритет его задачам нельзя"],
+    ["forbidden", "Zenkit does not allow changes to the list “Дом”, so its tasks cannot be prioritized"],
     [
       "wrong-type",
-      "В списке «Дом» поле «Сквозной приоритет» не числовое. Переименуйте его или сделайте числовым в Zenkit",
+      "In the list “Дом”, the field “Cross-list priority” is not a number field. Rename it or make it a number field in Zenkit",
     ],
-    ["gone", "Задачу «Купить краску» закрыли, удалили или перенесли в другой список"],
-    ["offline", "Порядок не сохранён: нет соединения с интернетом"],
-    ["unavailable", "Порядок не сохранён: Zenkit не отвечает"],
-    ["rejected", "Порядок не сохранён: Zenkit отклонил запрос"],
-    ["unexpected", "Порядок не сохранён: формат ответа Zenkit изменился"],
+    ["gone", "The task “Купить краску” was closed, deleted, or moved to another list"],
+    ["offline", "Order not saved: no internet connection"],
+    ["unavailable", "Order not saved: Zenkit is not responding"],
+    ["rejected", "Order not saved: Zenkit rejected the request"],
+    ["unexpected", "Order not saved: the Zenkit response format has changed"],
   ])("%s", (reason, message) => {
     show({ reason });
     const lines = [...view.element.querySelectorAll(".toast [role=alert] p")].map((node) => node.textContent);
-    expect(lines).toEqual([message, "Не сохранены действия с задачами: «Купить краску», «Позвонить врачу»"]);
+    expect(lines).toEqual([message, "Changes not saved for tasks: “Купить краску”, “Позвонить врачу”"]);
   });
 
   test("прочитать задачи тоже не удалось", () => {
     show({ unread: true });
-    expect(alerts()[0]).toContain("Нажмите «Обновить», чтобы увидеть порядок, сохранённый в Zenkit");
+    expect(alerts()[0]).toContain("Click “Refresh” to see the order saved in Zenkit");
   });
 
-  test("«Закрыть» есть, «Повторить» нет", () => {
+  test("«Close» есть, «Retry» нет", () => {
     show({});
-    expect(hasButton(view.element, "Повторить")).toBe(false);
-    clickButton(view.element, "Закрыть");
+    expect(hasButton(view.element, "Retry")).toBe(false);
+    clickButton(view.element, "Close");
     expect(options.onDismiss).toHaveBeenCalledOnce();
     view.render(state());
     expect(alerts()).toEqual([]);
@@ -566,8 +566,8 @@ describe("сбой сохранения", () => {
   });
 });
 
-test("пока идёт сохранение, «Обновить» отключена, а перемещать можно", () => {
+test("пока идёт сохранение, «Refresh» отключена, а перемещать можно", () => {
   view.render(state(QUEUE, WAITING, { saving: "saving" }));
-  expect(isDisabled(view.element, "Обновить")).toBe(true);
-  expect(control("В начало: Задача c").disabled).toBe(false);
+  expect(isDisabled(view.element, "Refresh")).toBe(true);
+  expect(control("Move to top: Задача c").disabled).toBe(false);
 });

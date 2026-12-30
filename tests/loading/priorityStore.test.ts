@@ -61,7 +61,7 @@ const loseReply = (path: string, method: string, body: object): Response => {
   }
   return json({}, 503);
 };
-const NEW_FIELD = { uuid: UUID, name: "Сквозной приоритет", elementcategory: 2, elementData: {} };
+const NEW_FIELD = { uuid: UUID, name: "Cross-list priority", elementcategory: 2, elementData: {} };
 
 describe("загрузка", () => {
   test("очередь и остальные открытые задачи", () => {
@@ -107,7 +107,7 @@ describe("поля списков", () => {
     expect(elementReads()).toEqual(["GET /lists/30/elements"]);
   });
 
-  test("нечисловое поле переименовали: после «Обновить» добавление задачи создаёт поле", async () => {
+  test("нечисловое поле переименовали: после «Refresh» добавление задачи создаёт поле", async () => {
     zenkit.elements.get(LISTS.garden)!.find(({ uuid }) => uuid === priorityUuid(LISTS.garden))!.name = "Важность";
     await store.load();
     store.move(place("t-seeds", null));
@@ -438,7 +438,7 @@ describe("сбой сохранения", () => {
       expect(store.state().saving).toBe("saved");
     });
 
-    test("убирает «Обновить»", async () => {
+    test("убирает «Refresh»", async () => {
       await store.load();
       expect(store.state().failure).toBeNull();
     });
@@ -459,7 +459,7 @@ describe("создание поля", () => {
   const CREATE = `POST /lists/${LISTS.project}/elements`;
   const created = () => requests.filter((request) => request === CREATE).length;
   const priorityFields = () =>
-    zenkit.elements.get(LISTS.project)!.filter(({ name }) => name === "Сквозной приоритет").length;
+    zenkit.elements.get(LISTS.project)!.filter(({ name }) => name === "Cross-list priority").length;
 
   test("поле прочитано заново, создано, и значение записано", async () => {
     store.move(place("t-report", "t-tile"));

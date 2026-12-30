@@ -176,7 +176,7 @@ describe("parseListFields", () => {
   });
 
   test("пробелы по краям названия не учитываются, другое название не подходит", () => {
-    expect(priorityOf(element({ name: "  Сквозной приоритет " }))).toBe(PRIORITY);
+    expect(priorityOf(element({ name: "  Cross-list priority " }))).toBe(PRIORITY);
     expect(priorityOf(element({ name: "Приоритет" }))).toBeNull();
   });
 
@@ -318,7 +318,7 @@ describe("события", () => {
   });
 
   test("запись приоритета в отчёт не попадает", () => {
-    const changedData = { number: { valueFrom: null, valueTo: 1500, elementName: "Сквозной приоритет" } };
+    const changedData = { number: { valueFrom: null, valueTo: 1500, elementName: "Cross-list priority" } };
     expect(parseEvent({ ...page1.activities[8], changedData })).toBeNull();
   });
 

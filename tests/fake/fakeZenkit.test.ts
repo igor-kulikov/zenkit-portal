@@ -45,7 +45,7 @@ test("нет задачи или числового поля — 404", async () 
 
 test("созданное поле есть в полях списка и у каждой его задачи", async () => {
   const fetch = fakeZenkit();
-  const element = { uuid: NEW_FIELD, name: "Сквозной приоритет", elementcategory: 2, elementData: {} };
+  const element = { uuid: NEW_FIELD, name: "Cross-list priority", elementcategory: 2, elementData: {} };
   const created = await send(fetch, "POST", `/lists/${LISTS.project}/elements`, [element]);
   expect(created.status).toBe(201);
   expect((created.body as Raw[]).at(-1)).toMatchObject(element);

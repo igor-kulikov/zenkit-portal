@@ -31,7 +31,7 @@
 | Запрос | Допустимое тело |
 |---|---|
 | `PUT /lists/{listId}/entries/{shortId}` | объект ровно с одним ключом вида `<uuid>_number`; значение — конечное число или `null` |
-| `POST /lists/{listId}/elements` | массив ровно из одного объекта с полями `uuid`, `name` = «Сквозной приоритет», `elementcategory` = 2, `elementData` = `{}` и никакими другими |
+| `POST /lists/{listId}/elements` | массив ровно из одного объекта с полями `uuid`, `name` = «Cross-list priority», `elementcategory` = 2, `elementData` = `{}` и никакими другими |
 
 ## Чтение задач всех списков
 
@@ -63,7 +63,7 @@
 
 ```json
 [{ "id": 100, "uuid": "stage-uuid", "name": "Stage", "resourceRole": "stage", "elementcategory": 6, "elementData": {} },
- { "id": 101, "uuid": "priority-uuid", "name": "Сквозной приоритет", "resourceRole": null, "elementcategory": 2, "elementData": {} }]
+ { "id": 101, "uuid": "priority-uuid", "name": "Cross-list priority", "resourceRole": null, "elementcategory": 2, "elementData": {} }]
 ```
 
 ## Запись значения
@@ -77,7 +77,7 @@
 ## Добавление поля
 
 ```json
-[{ "uuid": "новый UUID v4", "name": "Сквозной приоритет", "elementcategory": 2, "elementData": {} }]
+[{ "uuid": "новый UUID v4", "name": "Cross-list priority", "elementcategory": 2, "elementData": {} }]
 ```
 
 Успех — код 201 и все поля списка в ответе. Порядок действий:

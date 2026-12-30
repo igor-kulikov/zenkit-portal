@@ -193,7 +193,7 @@ describe("поля списков хранятся в памяти", () => {
     const { zenkit, again } = await loaded();
     zenkit.elements
       .get(LISTS.project)!
-      .push({ id: 300, uuid: NEW_UUID, name: "Сквозной приоритет", resourceRole: null, elementcategory: 2, elementData: {} });
+      .push({ id: 300, uuid: NEW_UUID, name: "Cross-list priority", resourceRole: null, elementcategory: 2, elementData: {} });
     entriesOf(zenkit, LISTS.project).forEach((entry) => (entry[`${NEW_UUID}_number`] = 500));
     const { snapshot } = await again();
     expect(snapshot.fields.get(LISTS.project)?.priority).toBe(NEW_UUID);
@@ -262,7 +262,7 @@ describe("поля списков хранятся в памяти", () => {
     });
     zenkit.elements
       .get(LISTS.project)!
-      .push({ id: 300, uuid: NEW_UUID, name: "Сквозной приоритет", resourceRole: null, elementcategory: 2, elementData: {} });
+      .push({ id: 300, uuid: NEW_UUID, name: "Cross-list priority", resourceRole: null, elementcategory: 2, elementData: {} });
     entriesOf(zenkit, LISTS.project).forEach((entry) => (entry[`${NEW_UUID}_number`] = null));
     const snapshot = await loadPriorities(api, NOW);
     expect(reads).toBe(2);

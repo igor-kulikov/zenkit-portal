@@ -140,7 +140,7 @@ function snapshot(parts: {
     tasks: entries.tasks,
     failedLists: [
       ...[...failedLists].map((list) => list.name).sort(compareNames),
-      ...failedFolders.map((folder) => `папка «${folder.name}»`).sort(compareNames),
+      ...failedFolders.map((folder) => `folder “${folder.name}”`).sort(compareNames),
     ],
     since,
     loadedAt: now,

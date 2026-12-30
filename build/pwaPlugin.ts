@@ -16,9 +16,9 @@ export function pwaPlugin(): PluginOption {
     injectRegister: false,
     includeAssets: ["icon.svg"],
     manifest: {
-      name: "Zenkit портал",
-      short_name: "Zenkit портал",
-      lang: "ru",
+      name: "Zenkit Portal",
+      short_name: "Zenkit Portal",
+      lang: "en",
       display: "standalone",
       start_url: "./",
       scope: "./",
