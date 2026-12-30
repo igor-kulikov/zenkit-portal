@@ -254,6 +254,13 @@ a.title:hover {
   font-weight: 600;
 }
 
+/* На телефоне обе вкладки помещаются в одну строку. */
+@media (max-width: 30rem) {
+  .tabs a {
+    padding: 0 0.4rem;
+  }
+}
+
 /* Экран приоритетов */
 
 .notices {
@@ -463,6 +470,19 @@ a.title:hover {
 
 .branch-name {
   min-width: 0;
+  font-weight: 600;
+}
+
+/* Цвет строки сохраняется: у пустого списка ссылка приглушена. */
+a.branch-name {
+  color: inherit;
+  text-decoration-color: var(--muted);
+  text-underline-offset: 0.2em;
+}
+
+a.branch-name:hover {
+  color: var(--accent);
+  text-decoration-color: currentColor;
 }
 
 .muted > .branch,

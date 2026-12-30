@@ -420,18 +420,18 @@ const isWrite = (method: string) => method === "PUT";
 describe("вкладки", () => {
   test("портал открывается на закрытых задачах, вкладка в адресе", async () => {
     start();
-    expect(tabs()).toEqual(["[Completed tasks]", "Priorities"]);
+    expect(tabs()).toEqual(["[Completed tasks]", "Cross-List Priorities"]);
     await showsReport("Friday, 25 December 2026");
-    clickLink(root, "Priorities");
+    clickLink(root, "Cross-List Priorities");
     expect(address()).toBe("/?view=priorities");
-    expect(tabs()).toEqual(["Completed tasks", "[Priorities]"]);
+    expect(tabs()).toEqual(["Completed tasks", "[Cross-List Priorities]"]);
     expect(heading()).toBe("Task priorities");
     await showsQueue(...START);
   });
 
   test("обновление страницы оставляет вкладку приоритетов, возврат открывает отчёт за сегодня", async () => {
     start("/?view=priorities");
-    expect(tabs()).toEqual(["Completed tasks", "[Priorities]"]);
+    expect(tabs()).toEqual(["Completed tasks", "[Cross-List Priorities]"]);
     await showsQueue(...START);
     clickLink(root, "Completed tasks");
     expect(address()).toBe("/");
@@ -441,7 +441,7 @@ describe("вкладки", () => {
   test("возврат к выбранному дню", async () => {
     start();
     pickDate("2026-12-24");
-    clickLink(root, "Priorities");
+    clickLink(root, "Cross-List Priorities");
     clickLink(root, "Completed tasks");
     await showsReport("Thursday, 24 December 2026");
     expect(address()).toBe("/?date=2026-12-24");
@@ -453,7 +453,7 @@ describe("вкладки", () => {
   ])("возврат к %s после полуночи — %s", async (url, day, expected) => {
     start(url);
     await showsReport("Friday, 25 December 2026");
-    clickLink(root, "Priorities");
+    clickLink(root, "Cross-List Priorities");
     await showsQueue(...START);
     now += DAY_MS;
     clickLink(root, "Completed tasks");
@@ -464,21 +464,21 @@ describe("вкладки", () => {
   test("экран элементов без даты — на вкладке отчёта, она ведёт к отчёту", async () => {
     start("/?date=2026-12-24");
     clickLink(root, "Items without a closing date");
-    expect(tabs()).toEqual(["[Completed tasks]", "Priorities"]);
-    clickLink(root, "Priorities");
+    expect(tabs()).toEqual(["[Completed tasks]", "Cross-List Priorities"]);
+    clickLink(root, "Cross-List Priorities");
     clickLink(root, "Completed tasks");
     await showsReport("Thursday, 24 December 2026");
   });
 
   test("«Назад» и «Вперёд» переключают вкладки", async () => {
     start("/?date=2026-12-24");
-    clickLink(root, "Priorities");
+    clickLink(root, "Cross-List Priorities");
     await showsQueue(...START);
     history.back();
     await showsReport("Thursday, 24 December 2026");
     history.forward();
     await showsQueue(...START);
-    expect(tabs()).toEqual(["Completed tasks", "[Priorities]"]);
+    expect(tabs()).toEqual(["Completed tasks", "[Cross-List Priorities]"]);
   });
 
   test("без ключа и на экране ключа вкладок нет", async () => {
@@ -556,7 +556,7 @@ describe("приоритеты", () => {
     const food = zenkit.entries.find(({ shortId }) => shortId === "t-food")!;
     await vi.waitFor(() => expect(food["00000000-0000-4000-8000-000000000010_number"]).toBeNull(), 3000);
     expect(heading()).toBe("Friday, 25 December 2026");
-    clickLink(root, "Priorities");
+    clickLink(root, "Cross-List Priorities");
     expect(root.textContent).toContain("Order saved");
     expect(queue()).toEqual([START[3], START[0], START[2]]);
   });
@@ -573,7 +573,7 @@ describe("приоритеты", () => {
     expect(leaving()).toBe(true);
     clickLink(root, "Completed tasks");
     expect(leaving()).toBe(true);
-    clickLink(root, "Priorities");
+    clickLink(root, "Cross-List Priorities");
     await shows("Order saved");
     expect(leaving()).toBe(false);
   });
@@ -609,13 +609,13 @@ describe("приоритеты", () => {
     await openScreen();
     clickLink(root, "Completed tasks");
     await showsReport("Friday, 25 December 2026");
-    clickLink(root, "Priorities");
+    clickLink(root, "Cross-List Priorities");
     override = () => json({}, 401);
     drag("Лампочки для кухни", 1);
     clickLink(root, "Completed tasks");
     await pause();
     expect(heading()).toBe("Friday, 25 December 2026");
-    clickLink(root, "Priorities");
+    clickLink(root, "Cross-List Priorities");
     await shows("Zenkit did not accept the key");
   });
 
@@ -639,7 +639,7 @@ describe("приоритеты", () => {
     override = () => undefined;
     submitKey(root, "another-key");
     await showsReport("Friday, 25 December 2026");
-    clickLink(root, "Priorities");
+    clickLink(root, "Cross-List Priorities");
     expect(root.textContent).not.toContain("Лампочки");
     await shows("No open tasks");
   });
@@ -907,13 +907,13 @@ describe("возврат на экран приоритетов", () => {
     clickLink(root, "Completed tasks");
     await showsReport("Friday, 25 December 2026");
     requests.length = 0;
-    clickLink(root, "Priorities");
+    clickLink(root, "Cross-List Priorities");
     expect(loads()).toBe(0);
     clickLink(root, "Completed tasks");
     now += MINUTES_5 + 1;
     returnToScreen();
     expect(loads()).toBe(0);
-    clickLink(root, "Priorities");
+    clickLink(root, "Cross-List Priorities");
     expect(loads()).toBe(1);
     await waitUntilLoaded();
   });

@@ -259,22 +259,19 @@ describe("задача в очереди", () => {
 });
 
 describe("подзадачи", () => {
-  test("свёрнуты, раскрываются и сворачиваются нажатием — в очереди и в дереве", () => {
+  test("в очереди сначала свёрнуты, в дереве раскрыты; нажатие меняет", () => {
     view.render(state());
     toggle("Покупки");
-    for (const [title, label, subtasks] of [
-      ["Купить краску", "Subtasks (2): Купить краску", ["Белую", "Серую"]],
-      ["Позвонить", "Subtasks (1): Позвонить", ["Найти номер"]],
+    for (const [title, label, subtasks, isOpen] of [
+      ["Купить краску", "Subtasks (2): Купить краску", ["Белую", "Серую"], false],
+      ["Позвонить", "Subtasks (1): Позвонить", ["Найти номер"], true],
     ] as const) {
       expect(control(label).textContent).toBe(String(subtasks.length));
-      expect(control(label).ariaExpanded).toBe("false");
-      expect(subtasksOf(title)).toEqual([]);
-      control(label).click();
-      expect(control(label).ariaExpanded).toBe("true");
-      expect(subtasksOf(title)).toEqual(subtasks);
-      control(label).click();
-      expect(control(label).ariaExpanded).toBe("false");
-      expect(subtasksOf(title)).toEqual([]);
+      for (const shown of [isOpen, !isOpen, isOpen]) {
+        expect(control(label).ariaExpanded).toBe(String(shown));
+        expect(subtasksOf(title)).toEqual(shown ? subtasks : []);
+        control(label).click();
+      }
     }
     expect(options.onMove).not.toHaveBeenCalled();
   });
@@ -288,7 +285,7 @@ describe("подзадачи", () => {
     expect(subtasksOf("Купить краску")).toEqual([]);
   });
 
-  test("остаются раскрытыми после обновления и перемещения между деревом и очередью, фокус на кнопке", () => {
+  test("выбор пользователя остаётся после обновления и перемещения между деревом и очередью, фокус на кнопке", () => {
     view.render(state());
     const button = control("Subtasks (2): Купить краску");
     button.focus();
@@ -300,15 +297,33 @@ describe("подзадачи", () => {
     view.render(state([QUEUE[1]!], [{ ...changed, priority: null }]));
     toggle("Покупки");
     expect(subtasksOf("Купить краску")).toEqual(["Серую", "Чёрную", "Синюю"]);
+
+    control("Subtasks (3): Купить краску").click();
+    view.render(state([QUEUE[1]!], [{ ...changed, priority: null }]));
+    expect(subtasksOf("Купить краску")).toEqual([]);
   });
 
-  test("«Expand All» и «Collapse All» их не меняют", () => {
+  test("задача, которую не раскрывали, в очереди свёрнута, хотя в дереве была раскрыта", () => {
     view.render(state());
+    toggle("Покупки");
+    expect(subtasksOf("Позвонить")).toHaveLength(1);
+    view.render(state([...QUEUE, { ...WAITING[0]!, priority: 5 }], WAITING.slice(1)));
+    expect(subtasksOf("Позвонить")).toEqual([]);
+  });
+
+  test("«Collapse All» и «Expand All» подзадачи не меняют ни в дереве, ни в очереди", () => {
+    view.render(state());
+    clickButton(view.element, "Collapse All");
+    clickButton(view.element, "Expand All");
+    expect(subtasksOf("Позвонить")).toEqual(["Найти номер"]);
+    expect(subtasksOf("Купить краску")).toEqual([]);
+
+    control("Subtasks (1): Позвонить").click();
     control("Subtasks (2): Купить краску").click();
+    clickButton(view.element, "Collapse All");
     clickButton(view.element, "Expand All");
     expect(subtasksOf("Позвонить")).toEqual([]);
-    clickButton(view.element, "Collapse All");
-    expect(subtasksOf("Купить краску")).toHaveLength(2);
+    expect(subtasksOf("Купить краску")).toEqual(["Белую", "Серую"]);
   });
 });
 
@@ -425,6 +440,22 @@ describe("дерево", () => {
     view.render(state([]));
     dragTask(view.element, "Позвонить", 1);
     expect(options.onMove).toHaveBeenLastCalledWith({ kind: "place", task: "x", after: null });
+  });
+
+  test("название списка, в том числе пустого, — ссылка на него в Zenkit To Do, название папки — нет", () => {
+    view.render(state());
+    const names = [...view.element.querySelectorAll<HTMLElement>(".branch-name")];
+    expect(names.map((name) => [name.textContent, name.getAttribute("href")])).toEqual([
+      ["Дом", null],
+      ["Дача", null],
+      ["Огород", "https://todo.zenkit.com/c/l20"],
+      ["Покупки", "https://todo.zenkit.com/c/l10"],
+      ["Ремонт", "https://todo.zenkit.com/c/l11"],
+    ]);
+    expect(byText<HTMLAnchorElement>(view.element, "a", "Покупки")).toMatchObject({
+      target: "_blank",
+      rel: "noopener noreferrer",
+    });
   });
 
   test("название — ссылка на задачу", () => {

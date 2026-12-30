@@ -17,7 +17,7 @@ test("две вкладки внутри nav с подписью, открыта
   expect(tabs.element.ariaLabel).toBe("Portal sections");
   expect(links().map((link) => [link.textContent, link.getAttribute("href"), link.getAttribute("aria-current")])).toEqual([
     ["Completed tasks", "./", "page"],
-    ["Priorities", "./?view=priorities", null],
+    ["Cross-List Priorities", "./?view=priorities", null],
   ]);
   tabs.show("priorities", { view: "report", date: "2026-12-24" });
   expect(links().map((link) => [link.getAttribute("href"), link.getAttribute("aria-current")])).toEqual([
@@ -28,7 +28,7 @@ test("две вкладки внутри nav с подписью, открыта
 
 test("вкладка открывает экран и сохраняет фокус", () => {
   tabs.show("report", { view: "report", date: "2026-12-24" });
-  clickLink(tabs.element, "Priorities");
+  clickLink(tabs.element, "Cross-List Priorities");
   expect(navigate).toHaveBeenLastCalledWith({ view: "priorities" });
   links()[1]!.focus();
   tabs.show("priorities", { view: "report", date: "2026-12-24" });

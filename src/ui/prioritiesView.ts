@@ -3,7 +3,7 @@ import type { Move, OpenTask, PrioritySnapshot, TodoList } from "../priorities/m
 import { buildTree } from "../priorities/tree";
 import type { FolderNode, ListNode } from "../priorities/tree";
 import { timeText } from "./dates";
-import { alertBox, button, el, loadingBox, nameList, screenLink, syncChildren, taskLink } from "./dom";
+import { alertBox, button, el, listUrl, loadingBox, nameList, screenLink, syncChildren, taskLink } from "./dom";
 import type { Navigate } from "./dom";
 import { createDrag } from "./drag";
 import { errorText, saveErrorText } from "./errorText";
@@ -43,8 +43,8 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
   let lists: ReadonlyMap<number, TodoList> = new Map();
   let disabled = false;
   let deferred: PriorityState | null = null;
-  /** Задачи с раскрытыми подзадачами. Общие для очереди и дерева: задача остаётся раскрытой после перемещения. */
-  const expanded = new Set<string>();
+  /** Раскрыты ли подзадачи, если пользователь сам нажимал на стрелку. Выбор остаётся после перемещения задачи. */
+  const chosen = new Map<string, boolean>();
 
   const title = el("h1", {}, "Task priorities");
   const time = el("span");
@@ -113,23 +113,25 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
   const failureMessage = memo((failure: SaveFailure) => failureBox(failure, onDismiss));
 
   const queueRows = createPool(() => createQueueRow());
-  const treeRows = createPool(() => createTaskRow("task-row"));
+  const treeRows = createPool(() => createTaskRow("task-row", true));
   // Эти строки не удаляются: по ним портал помнит, что раскрыто.
-  const folderRows = createPool(() => createBranch(true));
-  const listRows = createPool(() => createBranch(false));
+  const folderRows = createPool(() => createBranch(el("span"), true));
+  const listRows = createPool(() => createBranch(el("a", { target: "_blank", rel: "noopener noreferrer" }), false));
 
-  /** Общая часть строк очереди и дерева: ручка, название и невыполненные подзадачи. */
-  function createTaskRow(className: string, ...controls: readonly HTMLButtonElement[]) {
+  /**
+   * Общая часть строк очереди и дерева: ручка, название и невыполненные подзадачи. В очереди они сначала
+   * свёрнуты, чтобы она была короткой.
+   */
+  function createTaskRow(className: string, openByDefault: boolean, ...controls: readonly HTMLButtonElement[]) {
     let task: OpenTask;
     const handle = dragHandle();
     const text = el("div", { className: "task-text" });
     const actions = el("div", { className: "task-actions" });
     const count = el("span");
     const subtasks = el("ul", { className: "task-subtasks" });
+    const isExpanded = () => chosen.get(task.shortId) ?? openByDefault;
     const toggle = button("", () => {
-      if (!expanded.delete(task.shortId)) {
-        expanded.add(task.shortId);
-      }
+      chosen.set(task.shortId, !isExpanded());
       showSubtasks();
     });
     toggle.className = "subtasks-toggle";
@@ -140,7 +142,7 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
 
     function showSubtasks(): void {
       const hasSubtasks = task.subtasks.length > 0;
-      const isOpen = hasSubtasks && expanded.has(task.shortId);
+      const isOpen = hasSubtasks && isExpanded();
       toggle.ariaExpanded = String(isOpen);
       syncChildren(actions, hasSubtasks ? [toggle, ...controls] : controls);
       syncChildren(row, isOpen ? [handle, text, actions, subtasks] : [handle, text, actions]);
@@ -170,7 +172,7 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
     remove.className = "remove";
     remove.title = "Remove";
     remove.append(icon("remove"));
-    const row = createTaskRow("task-row queue-row", remove);
+    const row = createTaskRow("task-row queue-row", false, remove);
     return {
       element: row.element,
       focus: () => remove.focus({ preventScroll: true }),
@@ -183,6 +185,7 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
     };
   }
 
+  /** Действует только на папки и списки: подзадачи раскрывает и сворачивает стрелка у задачи. */
   function setAllOpen(open: boolean): void {
     for (const row of [...folderRows.all(), ...listRows.all()]) {
       row.setOpen(open);
@@ -197,6 +200,7 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
 
   function listElement({ list, tasks }: ListNode): HTMLElement {
     const row = listRows.take(list.id);
+    row.name.href = listUrl(list.shortId);
     row.update(
       list.name,
       tasks.length,
@@ -327,9 +331,9 @@ function updateLink(parent: HTMLElement, task: OpenTask, list: TodoList | undefi
   }
 }
 
-/** Папка или список: раскрывается, если внутри что-то есть. */
-function createBranch(open: boolean) {
-  const name = el("span", { className: "branch-name" });
+/** Папка или список: раскрывается, если внутри что-то есть. Нажатие на ссылку в `name` строку не раскрывает. */
+function createBranch<Name extends HTMLElement>(name: Name, open: boolean) {
+  name.classList.add("branch-name");
   const count = el("span", { className: "count" });
   const children = el("ul");
   const summary = el("summary");
@@ -338,6 +342,7 @@ function createBranch(open: boolean) {
   const element = el("li");
   return {
     element,
+    name,
     setOpen(value: boolean) {
       details.open = value;
     },

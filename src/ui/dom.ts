@@ -35,6 +35,10 @@ export function screenLink(text: string, route: ScreenRoute, navigate: Navigate)
   return element;
 }
 
+const TODO_URL = "https://todo.zenkit.com";
+
+export const listUrl = (shortId: string): string => `${TODO_URL}/c/${encodeURIComponent(shortId)}`;
+
 /**
  * Название задачи со ссылкой на неё в Zenkit To Do. Ссылка открывается в новой вкладке, чтобы
  * загруженный отчёт остался на экране.
@@ -44,7 +48,7 @@ export const taskLink = (title: string, listShortId: string, taskShortId: string
     "a",
     {
       className: "title",
-      href: `https://todo.zenkit.com/i/${encodeURIComponent(listShortId)}/${encodeURIComponent(taskShortId)}`,
+      href: `${TODO_URL}/i/${encodeURIComponent(listShortId)}/${encodeURIComponent(taskShortId)}`,
       target: "_blank",
       rel: "noopener noreferrer",
     },

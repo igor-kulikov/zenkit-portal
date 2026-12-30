@@ -18,7 +18,7 @@ export function createTabs(navigate: Navigate): Tabs {
       const focused = [...element.children].indexOf(document.activeElement!);
       const links: Record<Tab, HTMLAnchorElement> = {
         report: screenLink("Completed tasks", report, navigate),
-        priorities: screenLink("Priorities", { view: "priorities" }, navigate),
+        priorities: screenLink("Cross-List Priorities", { view: "priorities" }, navigate),
       };
       links[active].setAttribute("aria-current", "page");
       element.replaceChildren(links.report, links.priorities);
