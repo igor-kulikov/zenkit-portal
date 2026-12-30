@@ -1,6 +1,6 @@
 import type { PriorityState, SaveFailure } from "../loading/priorityStore";
-import type { Move, OpenTask, PrioritySnapshot, TodoList } from "../priorities/model";
-import { buildTree } from "../priorities/tree";
+import type { Move, OpenTask, PrioritySnapshot, TodoFolder, TodoList } from "../priorities/model";
+import { buildTree, folderPath } from "../priorities/tree";
 import type { FolderNode, ListNode } from "../priorities/tree";
 import { timeText } from "./dates";
 import { alertBox, button, el, listUrl, loadingBox, nameList, screenLink, syncChildren, taskLink } from "./dom";
@@ -8,6 +8,7 @@ import type { Navigate } from "./dom";
 import { createDrag } from "./drag";
 import { errorText, saveErrorText } from "./errorText";
 import { icon } from "./icons";
+import type { IconName } from "./icons";
 import { tasksText } from "./plurals";
 
 export interface PrioritiesViewOptions {
@@ -41,10 +42,11 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
   /** Показанная очередь: от неё считаются все перемещения. */
   let queue: readonly OpenTask[] = [];
   let lists: ReadonlyMap<number, TodoList> = new Map();
+  let folders: ReadonlyMap<number, TodoFolder> = new Map();
   let disabled = false;
   let deferred: PriorityState | null = null;
-  /** Раскрыты ли подзадачи, если пользователь сам нажимал на стрелку. Выбор остаётся после перемещения задачи. */
-  const chosen = new Map<string, boolean>();
+  /** Задачи с раскрытыми подзадачами. Общие для очереди и дерева: задача остаётся раскрытой после перемещения. */
+  const expanded = new Set<string>();
 
   const title = el("h1", {}, "Task priorities");
   const time = el("span");
@@ -113,25 +115,23 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
   const failureMessage = memo((failure: SaveFailure) => failureBox(failure, onDismiss));
 
   const queueRows = createPool(() => createQueueRow());
-  const treeRows = createPool(() => createTaskRow("task-row", true));
+  const treeRows = createPool(() => createTaskRow("task-row"));
   // Эти строки не удаляются: по ним портал помнит, что раскрыто.
-  const folderRows = createPool(() => createBranch(el("span"), true));
-  const listRows = createPool(() => createBranch(el("a", { target: "_blank", rel: "noopener noreferrer" }), false));
+  const folderRows = createPool(() => createBranch("folder", el("span"), true));
+  const listRows = createPool(() => createBranch("list", el("a", { target: "_blank", rel: "noopener noreferrer" }), false));
 
-  /**
-   * Общая часть строк очереди и дерева: ручка, название и невыполненные подзадачи. В очереди они сначала
-   * свёрнуты, чтобы она была короткой.
-   */
-  function createTaskRow(className: string, openByDefault: boolean, ...controls: readonly HTMLButtonElement[]) {
+  /** Общая часть строк очереди и дерева: ручка, название и невыполненные подзадачи. */
+  function createTaskRow(className: string, ...controls: readonly HTMLButtonElement[]) {
     let task: OpenTask;
     const handle = dragHandle();
     const text = el("div", { className: "task-text" });
     const actions = el("div", { className: "task-actions" });
     const count = el("span");
     const subtasks = el("ul", { className: "task-subtasks" });
-    const isExpanded = () => chosen.get(task.shortId) ?? openByDefault;
     const toggle = button("", () => {
-      chosen.set(task.shortId, !isExpanded());
+      if (!expanded.delete(task.shortId)) {
+        expanded.add(task.shortId);
+      }
       showSubtasks();
     });
     toggle.className = "subtasks-toggle";
@@ -142,7 +142,7 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
 
     function showSubtasks(): void {
       const hasSubtasks = task.subtasks.length > 0;
-      const isOpen = hasSubtasks && isExpanded();
+      const isOpen = hasSubtasks && expanded.has(task.shortId);
       toggle.ariaExpanded = String(isOpen);
       syncChildren(actions, hasSubtasks ? [toggle, ...controls] : controls);
       syncChildren(row, isOpen ? [handle, text, actions, subtasks] : [handle, text, actions]);
@@ -172,7 +172,7 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
     remove.className = "remove";
     remove.title = "Remove";
     remove.append(icon("remove"));
-    const row = createTaskRow("task-row queue-row", false, remove);
+    const row = createTaskRow("task-row queue-row", remove);
     return {
       element: row.element,
       focus: () => remove.focus({ preventScroll: true }),
@@ -180,7 +180,8 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
         task = next;
         remove.disabled = disabled;
         remove.ariaLabel = `Remove: ${task.title}`;
-        row.update(task, el("span", { className: "list-name" }, lists.get(task.listId)?.name ?? ""));
+        const list = lists.get(task.listId);
+        row.update(task, listPath(list === undefined ? [] : folderPath(folders, list), list?.name ?? ""));
       },
     };
   }
@@ -283,6 +284,7 @@ export function createPrioritiesView(options: PrioritiesViewOptions): Priorities
     queue = state.queue;
     disabled = state.loading;
     lists = new Map(snapshot?.lists.map((list) => [list.id, list]));
+    folders = new Map(snapshot?.folders.map((folder) => [folder.id, folder]));
 
     time.textContent = snapshot === null ? "" : `Data as of ${timeText(snapshot.loadedAt)}`;
     refreshButton.disabled = state.loading || state.saving === "saving";
@@ -322,6 +324,18 @@ const dragHandle = (): HTMLElement => {
   return handle;
 };
 
+/** Где лежит задача: папки сверху вниз, затем список. Значки те же, что в дереве. */
+function listPath(folderNames: readonly string[], listName: string): HTMLElement {
+  const parts = folderNames.map((name) => el("span", { className: "folder-name" }, name));
+  parts[0]?.prepend(icon("folder"));
+  const list = el("span", { className: "list-name" }, listName);
+  list.prepend(icon("list"));
+  const separated = [...parts, list].flatMap((part, index) =>
+    index === 0 ? [part] : [el("span", { className: "separator" }, " › "), part],
+  );
+  return el("span", { className: "path" }, ...separated);
+}
+
 /** Меняет ссылку, только если изменилась задача: иначе ссылка теряла бы фокус. */
 function updateLink(parent: HTMLElement, task: OpenTask, list: TodoList | undefined, ...rest: HTMLElement[]): void {
   const link = taskLink(task.title, list?.shortId ?? "", task.shortId);
@@ -332,14 +346,15 @@ function updateLink(parent: HTMLElement, task: OpenTask, list: TodoList | undefi
 }
 
 /** Папка или список: раскрывается, если внутри что-то есть. Нажатие на ссылку в `name` строку не раскрывает. */
-function createBranch<Name extends HTMLElement>(name: Name, open: boolean) {
+function createBranch<Name extends HTMLElement>(kind: IconName & ("folder" | "list"), name: Name, open: boolean) {
+  const mark = icon(kind);
   name.classList.add("branch-name");
   const count = el("span", { className: "count" });
   const children = el("ul");
   const summary = el("summary");
   const details = el("details", { open }, summary, children);
   const plain = el("div", { className: "branch" });
-  const element = el("li");
+  const element = el("li", { className: `${kind}-branch` });
   return {
     element,
     name,
@@ -350,7 +365,7 @@ function createBranch<Name extends HTMLElement>(name: Name, open: boolean) {
       const line = items.length > 0 ? summary : plain;
       name.textContent = text;
       count.textContent = String(total);
-      syncChildren(line, [name, count]);
+      syncChildren(line, [mark, name, count]);
       syncChildren(children, items);
       element.classList.toggle("muted", total === 0);
       syncChildren(element, [items.length > 0 ? details : plain]);

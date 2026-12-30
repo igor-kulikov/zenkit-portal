@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { OpenTask, TodoFolder, TodoList } from "../../src/priorities/model";
-import { buildTree } from "../../src/priorities/tree";
+import { buildTree, folderPath } from "../../src/priorities/tree";
 import type { FolderNode } from "../../src/priorities/tree";
 import { open } from "./builders";
 
@@ -148,4 +148,20 @@ test("пустые папка и список показаны, контейне
     "  # Глубокая (0)",
     "    Список 20:",
   ]);
+});
+
+describe("folderPath", () => {
+  const path = (folders: TodoFolder[], folderId: number) =>
+    folderPath(new Map(folders.map((item) => [item.id, item])), { ...list(10), folderId });
+
+  test("папки сверху вниз; недоступный родитель пропущен", () => {
+    const folders = [folder(3, "Сад", { parentId: 2 }), folder(1, "Дом", { parentId: 77 }), folder(2, "Дача", { parentId: 1 })];
+    expect(path(folders, 3)).toEqual(["Дом", "Дача", "Сад"]);
+    expect(path(folders, 1)).toEqual(["Дом"]);
+    expect(path(folders, 77)).toEqual([]);
+  });
+
+  test("папки, вложенные по кругу, не приводят к зависанию", () => {
+    expect(path([folder(1, "А", { parentId: 2 }), folder(2, "Б", { parentId: 1 })], 1)).toEqual(["Б", "А"]);
+  });
 });

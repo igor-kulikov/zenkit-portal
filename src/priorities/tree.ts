@@ -75,6 +75,18 @@ function compareLikeZenkit(a: string, b: string): number {
   return left === right ? 0 : left < right ? -1 : 1;
 }
 
+/** Названия папок от верхней до той, в которой лежит список. Недоступные папки пропущены, как и в дереве. */
+export function folderPath(folders: ReadonlyMap<number, TodoFolder>, list: TodoList): string[] {
+  const path = new Set<TodoFolder>();
+  let folder = folders.get(list.folderId);
+  // Папки могут быть вложены друг в друга по кругу.
+  while (folder !== undefined && !path.has(folder)) {
+    path.add(folder);
+    folder = folder.parentId === null ? undefined : folders.get(folder.parentId);
+  }
+  return [...path].map(({ name }) => name).reverse();
+}
+
 const hasLists = (node: FolderNode): boolean => node.lists.length > 0 || node.folders.some(hasLists);
 
 function bySortOrder(

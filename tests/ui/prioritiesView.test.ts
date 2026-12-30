@@ -66,7 +66,7 @@ const rows = () => [...view.element.querySelectorAll<HTMLElement>(".queue-row")]
 const row = (index: number) => rows()[index]!;
 const control = (label: string) => view.element.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
 
-/** Очередь построчно: название, список. */
+/** Очередь построчно: название, путь к списку. */
 const queueLines = () =>
   rows().map((item) => [...item.querySelector(".task-text")!.children].map((part) => part.textContent).join(" | "));
 /** Раскрытые подзадачи. */
@@ -83,7 +83,7 @@ function treeLines(root: Element = view.element.querySelector(".tree")!, indent 
       return [`${indent}- ${item.querySelector(".title")!.textContent}`];
     }
     const details = item.querySelector<HTMLDetailsElement>(":scope > details");
-    const name = [...line.children].map((part) => part.textContent).join(" ");
+    const name = [...line.children].map((part) => part.textContent).filter(Boolean).join(" ");
     const shown = `${indent}${name}${item.classList.contains("muted") ? " (приглушено)" : ""}`;
     return details?.open ? [shown, ...treeLines(details.querySelector("ul")!, `${indent}  `)] : [shown];
   });
@@ -129,10 +129,10 @@ describe("состояния", () => {
       "No priority 3 tasks",
     ]);
     expect(queueLines()).toEqual([
-      "Купить краску | Покупки",
-      "Задача b | Ремонт",
-      "Задача c | Покупки",
-      "Задача d | Покупки",
+      "Купить краску | Дом › Покупки",
+      "Задача b | Дом › Ремонт",
+      "Задача c | Дом › Покупки",
+      "Задача d | Дом › Покупки",
     ]);
     expect(row(0).querySelector("a")?.href).toBe("https://todo.zenkit.com/i/l10/a");
     expect(alerts()).toEqual([]);
@@ -227,7 +227,7 @@ describe("состояния", () => {
     control(`Subtasks (1): ${html}`).click();
     expect(subtasksOf(html)).toEqual([html]);
     expect(view.element.querySelector("img")).toBeNull();
-    expect(queueLines()).toEqual([`${html} | ${html}`]);
+    expect(queueLines()).toEqual([`${html} | ${html} › ${html}`]);
     expect(treeLines()[0]).toBe(`${html} 1`);
   });
 });
@@ -240,6 +240,20 @@ describe("задача в очереди", () => {
     expect([...row(0).querySelectorAll("button")].map((node) => node.title)).toEqual(["Subtasks", "Remove"]);
     expect([...row(1).querySelectorAll("button")].map((node) => node.title)).toEqual(["Remove"]);
     expect(row(0).querySelector(".handle")?.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  test("под названием — папки сверху вниз и список", () => {
+    view.render(state([open("deep", 1, { listId: 20 }), open("lost", 2, { listId: 999 })]));
+    expect(queueLines()).toEqual(["Задача deep | Дом › Дача › Огород", "Задача lost | "]);
+    expect([...row(0).querySelectorAll(".folder-name")].map((name) => name.textContent)).toEqual(["Дом", "Дача"]);
+    expect(row(0).querySelector(".list-name")?.textContent).toBe("Огород");
+  });
+
+  test("папку переименовали или переложили: путь новый", () => {
+    const current = state([open("deep", 1, { listId: 20 })]);
+    const folders = [FOLDERS[0]!, { ...FOLDERS[1]!, name: "Участок", parentId: null }];
+    view.render({ ...current, snapshot: { ...current.snapshot!, folders } });
+    expect(queueLines()).toEqual(["Задача deep | Участок › Огород"]);
   });
 
   test("«Remove» убирает задачу из очереди", () => {
@@ -259,15 +273,15 @@ describe("задача в очереди", () => {
 });
 
 describe("подзадачи", () => {
-  test("в очереди сначала свёрнуты, в дереве раскрыты; нажатие меняет", () => {
+  test("сначала свёрнуты, раскрываются и сворачиваются нажатием — в очереди и в дереве", () => {
     view.render(state());
     toggle("Покупки");
-    for (const [title, label, subtasks, isOpen] of [
-      ["Купить краску", "Subtasks (2): Купить краску", ["Белую", "Серую"], false],
-      ["Позвонить", "Subtasks (1): Позвонить", ["Найти номер"], true],
+    for (const [title, label, subtasks] of [
+      ["Купить краску", "Subtasks (2): Купить краску", ["Белую", "Серую"]],
+      ["Позвонить", "Subtasks (1): Позвонить", ["Найти номер"]],
     ] as const) {
       expect(control(label).textContent).toBe(String(subtasks.length));
-      for (const shown of [isOpen, !isOpen, isOpen]) {
+      for (const shown of [false, true, false]) {
         expect(control(label).ariaExpanded).toBe(String(shown));
         expect(subtasksOf(title)).toEqual(shown ? subtasks : []);
         control(label).click();
@@ -303,26 +317,18 @@ describe("подзадачи", () => {
     expect(subtasksOf("Купить краску")).toEqual([]);
   });
 
-  test("задача, которую не раскрывали, в очереди свёрнута, хотя в дереве была раскрыта", () => {
-    view.render(state());
-    toggle("Покупки");
-    expect(subtasksOf("Позвонить")).toHaveLength(1);
-    view.render(state([...QUEUE, { ...WAITING[0]!, priority: 5 }], WAITING.slice(1)));
-    expect(subtasksOf("Позвонить")).toEqual([]);
-  });
-
   test("«Collapse All» и «Expand All» подзадачи не меняют ни в дереве, ни в очереди", () => {
     view.render(state());
     clickButton(view.element, "Collapse All");
     clickButton(view.element, "Expand All");
-    expect(subtasksOf("Позвонить")).toEqual(["Найти номер"]);
+    expect(subtasksOf("Позвонить")).toEqual([]);
     expect(subtasksOf("Купить краску")).toEqual([]);
 
     control("Subtasks (1): Позвонить").click();
     control("Subtasks (2): Купить краску").click();
     clickButton(view.element, "Collapse All");
     clickButton(view.element, "Expand All");
-    expect(subtasksOf("Позвонить")).toEqual([]);
+    expect(subtasksOf("Позвонить")).toEqual(["Найти номер"]);
     expect(subtasksOf("Купить краску")).toEqual(["Белую", "Серую"]);
   });
 });

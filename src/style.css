@@ -6,6 +6,7 @@
   --text: light-dark(#1b1f27, #e8eaee);
   --muted: light-dark(#5c6573, #a0a8b5);
   --accent: light-dark(#1a5fc4, #8ab8ff);
+  --folder: light-dark(#a8690a, #e3b04b);
   --done: light-dark(#1b7f3b, #6fd08c);
   --alert-background: light-dark(#fff4e0, #3a2e17);
   --alert-border: light-dark(#d08a1d, #b98632);
@@ -338,9 +339,41 @@ a.title:hover {
   display: block;
 }
 
-.list-name {
+/* Путь к списку: длинный переносится на следующую строку между названиями. */
+.path {
   color: var(--muted);
   font-size: 0.9rem;
+}
+
+/* Значок не отрывается от названия при переносе. */
+.path .folder-name,
+.path .list-name {
+  display: inline-block;
+}
+
+.path .icon {
+  width: 1rem;
+  height: 1rem;
+  margin-right: 0.25rem;
+  vertical-align: -0.15rem;
+}
+
+.path .list-name {
+  color: var(--text);
+}
+
+/* Папка и список отличаются значком и цветом одинаково в дереве и в очереди. */
+.folder-branch > .branch > .icon,
+.folder-branch > details > summary > .icon,
+.folder-name .icon {
+  fill: color-mix(in srgb, var(--folder) 30%, transparent);
+  color: var(--folder);
+}
+
+.list-branch > .branch > .icon,
+.list-branch > details > summary > .icon,
+.list-name .icon {
+  color: var(--accent);
 }
 
 .handle {
@@ -473,16 +506,30 @@ a.title:hover {
   font-weight: 600;
 }
 
-/* Цвет строки сохраняется: у пустого списка ссылка приглушена. */
+/* Папка — заголовок на цветной полосе, список — ссылка без фона. */
+.folder-branch > .branch,
+.folder-branch > details > summary {
+  margin-top: 0.25rem;
+  border-radius: 0.5rem;
+  background: color-mix(in srgb, var(--folder) 12%, transparent);
+}
+
+.branch > .icon,
+summary > .icon {
+  flex: none;
+}
+
 a.branch-name {
-  color: inherit;
-  text-decoration-color: var(--muted);
   text-underline-offset: 0.2em;
 }
 
-a.branch-name:hover {
-  color: var(--accent);
-  text-decoration-color: currentColor;
+/* У пустого списка ссылка приглушена вместе со строкой. */
+.muted > .branch > a.branch-name {
+  color: inherit;
+}
+
+.muted > .branch > .icon {
+  opacity: 0.6;
 }
 
 .muted > .branch,
